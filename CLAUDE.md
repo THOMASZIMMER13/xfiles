@@ -16,6 +16,10 @@ Chaque commit respecte les règles ci-dessous. Une exception doit être justifi�
 2. **Actions personnalisées.** Toute action sur un élément passe par une `CustomAccessibilityAction` (`customActions` dans `semantics`).
    - Pas de bouton caché, pas d'appui long seul, pas de geste propre à l'app.
    - L'action est aussi accessible sans TalkBack, par un menu.
+   - Toute liste de fichiers du téléphone (Explorer, Récents, Recherche, Favoris, Catégories, et les suivantes)
+     propose le même jeu d'actions et la sélection multiple : `FileActions` et `fileRowActions` (`ui/files/`),
+     jamais une liste d'actions recopiée à la main. Le garde-fou `FileListActionsTest` vérifie les actions
+     essentielles ; un nouvel écran de fichiers y est ajouté.
 3. **Restauration du focus.** Après chaque changement, le focus va à un endroit prévisible :
    - retour d'un sous-dossier : ce sous-dossier ;
    - suppression : le voisin (le précédent pour le dernier, sinon le titre) ;

@@ -300,6 +300,9 @@
     <string name="archive_default_name">Archive</string>
     <string name="action_extract">Extraire</string>
     <string name="action_extract_here">Extraire ici</string>
+    <!-- Listes mêlant plusieurs dossiers (Récents, Recherche, Favoris, Catégories) : extraction à côté de l'archive -->
+    <string name="action_extract_beside">Extraire dans son dossier</string>
+    <string name="batch_rename_same_folder">Le renommage par lot se fait dans un seul dossier. Cochez des éléments d\'un même dossier.</string>
     <string name="action_extract_all">Tout extraire</string>
     <string name="action_compress">Compresser</string>
     <!-- %1$s : archive ou élément extrait, %2$s : dossier créé, %3$s : dossier de destination -->
@@ -345,6 +348,16 @@
     <string name="kind_folder">dossier</string>
     <!-- %1$s : nom du fichier -->
     <string name="recent_removed">%1$s retiré de l\'historique.</string>
+    <plurals name="recents_removed_many">
+        <item quantity="one">%1$d élément retiré de l\'historique.</item>
+        <item quantity="many">%1$d éléments retirés de l\'historique.</item>
+        <item quantity="other">%1$d éléments retirés de l\'historique.</item>
+    </plurals>
+    <plurals name="favorites_removed_many">
+        <item quantity="one">%1$d élément retiré des favoris.</item>
+        <item quantity="many">%1$d éléments retirés des favoris.</item>
+        <item quantity="other">%1$d éléments retirés des favoris.</item>
+    </plurals>
     <string name="recents_cleared">Historique effacé.</string>
     <string name="section_folders">Dossiers</string>
     <string name="section_files">Fichiers</string>

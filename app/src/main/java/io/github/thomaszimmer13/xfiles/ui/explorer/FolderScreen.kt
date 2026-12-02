@@ -301,7 +301,7 @@ fun FolderScreen(
             }
         }
         if (state.selecting) {
-            SelectionBar(
+            io.github.thomaszimmer13.xfiles.ui.components.SelectionBar(
                 enabled = state.selected.isNotEmpty(),
                 onCopy = { viewModel.putSelectionInClipboard(TransferMode.COPY) },
                 onMove = { viewModel.putSelectionInClipboard(TransferMode.MOVE) },
@@ -494,57 +494,6 @@ private class FileRowActions(
     /** Coche ou décoche (mode sélection). */
     val toggle: (FileItem) -> Unit,
 )
-
-/** Actions sur la sélection, en bas de l'écran (lues après la liste) : Copier, Déplacer, Renommer, Partager, Compresser, Corbeille. */
-@Composable
-private fun SelectionBar(
-    enabled: Boolean,
-    onCopy: () -> Unit,
-    onMove: () -> Unit,
-    otherName: String?,
-    onCopyOther: () -> Unit,
-    onMoveOther: () -> Unit,
-    onCompress: () -> Unit,
-    onRename: () -> Unit,
-    onShare: () -> Unit,
-    onTrash: () -> Unit,
-) {
-    Column {
-        HorizontalDivider()
-        Row(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-            ToolButton(R.drawable.ic_copy, stringResource(R.string.action_copy), enabled, onCopy)
-            ToolButton(R.drawable.ic_move, stringResource(R.string.action_move), enabled, onMove)
-            ToolButton(R.drawable.ic_edit, stringResource(R.string.action_rename), enabled, onRename)
-            ToolButton(R.drawable.ic_share, stringResource(R.string.action_share), enabled, onShare)
-            ToolButton(R.drawable.ic_archive, stringResource(R.string.action_compress), enabled, onCompress)
-            ToolButton(R.drawable.ic_delete, stringResource(R.string.action_trash_short), enabled, onTrash)
-        }
-        // Double panneau : envoi direct vers le dossier de l'autre panneau.
-        if (otherName != null) {
-            Row(modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp)) {
-                ToolButton(R.drawable.ic_copy, stringResource(R.string.action_copy_other_pane, otherName), enabled, onCopyOther)
-                ToolButton(R.drawable.ic_move, stringResource(R.string.action_move_other_pane, otherName), enabled, onMoveOther)
-            }
-        }
-    }
-}
-
-/** Bouton de barre d'outils : icône et libellé court dessous ; un seul élément TalkBack (« Copier, bouton »). */
-@Composable
-private fun androidx.compose.foundation.layout.RowScope.ToolButton(icon: Int, label: String, enabled: Boolean, onClick: () -> Unit) {
-    val color = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier
-            .weight(1f)
-            .heightIn(min = 56.dp)
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-            .padding(vertical = 6.dp),
-    ) {
-        Icon(painterResource(icon), contentDescription = null, tint = color)
-        Text(label, style = MaterialTheme.typography.labelSmall, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
-    }
-}
 
 /**
  * Presse-papiers non vide : « Presse-papiers : 3 éléments à copier » puis « Coller ici » (ou « Déplacer ici »)

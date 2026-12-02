@@ -135,6 +135,11 @@ En bref :
 - Documents : lecteur de documents intégré ou application habituelle.
 
 ### Accessibilité, garanties vérifiées par des tests
+- Récents, Recherche, Favoris et Catégories (Images, Vidéos…) ont maintenant les mêmes actions que l'Explorer :
+  - Renommer, Copier, Déplacer, Dupliquer, Compresser, Favori, Détails, Mettre à la corbeille, et selon le fichier Reconnaître le texte, file de lecture, Extraire ;
+  - « Sélectionner » et un bouton « Sélectionner » en haut : sélection multiple avec cases à cocher, puis Copier, Déplacer, Renommer, Partager, Compresser, Corbeille ;
+  - en plus, « Retirer de l'historique » dans les Récents et « Retirer des favoris » dans les Favoris, sur une ligne ou sur toute la sélection ;
+  - après une suppression, le focus va au voisin ; un élément renommé garde sa place, et les favoris et l'historique suivent son nouveau nom.
 - Un seul arrêt TalkBack par ligne, lu dans l'ordre nom, type, taille, date. Une taille ou une date inconnue n'est pas lue.
 - Toutes les actions passent par les actions personnalisées TalkBack, y compris pour les serveurs, les favoris, la corbeille et les onglets.
 - Le focus est replacé de façon prévisible :

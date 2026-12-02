@@ -270,6 +270,14 @@ class PreferencesRepository(private val context: Context) {
         return nowFavorite
     }
 
+    /** Retire [path] des favoris s'il y est (sans jamais l'ajouter, contrairement à [toggleFavorite]). */
+    suspend fun removeFavorite(path: String) {
+        context.dataStore.edit { prefs ->
+            val current = prefs[Keys.FAVORITE_FOLDERS].orEmpty().split('\n').filter { it.isNotEmpty() }
+            if (path in current) prefs[Keys.FAVORITE_FOLDERS] = (current - path).joinToString("\n")
+        }
+    }
+
     /**
      * Monte ([up]) ou descend un favori d'une place parmi ceux du même genre (dossiers entre eux, fichiers entre eux).
      * @return nouvelle position (0 = premier) parmi ce genre, ou null s'il ne peut pas bouger.

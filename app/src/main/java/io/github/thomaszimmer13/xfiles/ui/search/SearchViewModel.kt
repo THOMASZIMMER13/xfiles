@@ -10,6 +10,8 @@ import io.github.thomaszimmer13.xfiles.data.source.fileItemOf
 import io.github.thomaszimmer13.xfiles.data.trash.LocalTrash
 import io.github.thomaszimmer13.xfiles.domain.Breadcrumbs
 import io.github.thomaszimmer13.xfiles.ui.components.Announcer
+import io.github.thomaszimmer13.xfiles.ui.files.FileActions
+import io.github.thomaszimmer13.xfiles.ui.files.FileListHost
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -38,7 +40,7 @@ data class SearchUiState(
 )
 
 /** Recherche par nom dans un dossier et ses sous-dossiers (ou dans tous les emplacements). */
-class SearchViewModel(application: Application) : AndroidViewModel(application) {
+class SearchViewModel(application: Application) : AndroidViewModel(application), FileListHost {
 
     private val container = (application as XFilesApplication).container
     private val volumes = container.volumeRepository
@@ -47,6 +49,29 @@ class SearchViewModel(application: Application) : AndroidViewModel(application) 
     private val _state = MutableStateFlow(SearchUiState())
     val state: StateFlow<SearchUiState> = _state.asStateFlow()
     val announcer = Announcer(viewModelScope)
+
+    /** Actions de l'Explorer sur les résultats (corbeille, sélection, renommer…). */
+    val actions = FileActions(application, viewModelScope, announcer, this)
+
+    override fun displayed(): List<FileItem> = _state.value.results.orEmpty().map { it.item }
+
+    /** Après une opération : les résultats disparus sont retirés, les autres relus (taille, date). */
+    override suspend fun refresh() {
+        val current = _state.value.results ?: return
+        val showHidden = preferences.sortOptions.first().showHidden
+        val updated = withContext(Dispatchers.IO) {
+            current.mapNotNull { r -> File(r.item.path).takeIf { it.exists() }?.let { r.copy(item = fileItemOf(it, showHidden)) } }
+        }
+        _state.update { it.copy(results = updated) }
+    }
+
+    /** Un résultat renommé reste à sa place, sous son nouveau nom. */
+    override suspend fun onRenamed(oldPath: String, newPath: String) {
+        val showHidden = preferences.sortOptions.first().showHidden
+        val renamed = withContext(Dispatchers.IO) { fileItemOf(File(newPath), showHidden) }
+        _state.update { s -> s.copy(results = s.results?.map { if (it.item.path == oldPath) it.copy(item = renamed) else it }) }
+        refresh()
+    }
 
     private var scope: String? = null
     private var job: Job? = null

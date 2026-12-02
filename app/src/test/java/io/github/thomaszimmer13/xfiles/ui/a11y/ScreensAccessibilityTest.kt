@@ -133,20 +133,28 @@ class ScreensAccessibilityTest {
     @Test fun favoriteRows() {
         val file = FileItem("/s/Documents/Facture.pdf", "Facture.pdf", false, 2_000, 0, null)
         val folder = FileItem("/s/Musique", "Musique", true, 0, 0, 4)
+        val viewModel = io.github.thomaszimmer13.xfiles.ui.favorites.FavoritesViewModel(app)
         compose.setContent {
             val launcher = rememberFileLauncher(onRoute = {}, onProblem = {})
+            val row = io.github.thomaszimmer13.xfiles.ui.files.rememberFileRowContext(viewModel.actions, launcher, {}, {})
+            val state = io.github.thomaszimmer13.xfiles.ui.files.FileActionsState()
             androidx.compose.foundation.layout.Column {
-                FavoriteRow(Favorite(folder.path, "Musique", folder, listOf("Mémoire interne")), 0, 3, null, { _, _, _ -> }, {}, {}, { _, _ -> }, launcher)
-                FavoriteRow(Favorite(file.path, "Facture.pdf", file, listOf("Mémoire interne", "Documents")), 1, 3, null, { _, _, _ -> }, {}, {}, { _, _ -> }, launcher)
-                FavoriteRow(Favorite("/s/Perdu", "Perdu", null, emptyList()), 2, 3, null, { _, _, _ -> }, {}, {}, { _, _ -> }, launcher)
+                FavoriteRow(Favorite(folder.path, "Musique", folder, listOf("Mémoire interne")), 0, 3, null, { _, _, _ -> }, {}, { _, _ -> }, row, state)
+                FavoriteRow(Favorite(file.path, "Facture.pdf", file, listOf("Mémoire interne", "Documents")), 1, 3, null, { _, _, _ -> }, {}, { _, _ -> }, row, state)
+                FavoriteRow(Favorite("/s/Perdu", "Perdu", null, emptyList()), 2, 3, null, { _, _, _ -> }, {}, { _, _ -> }, row, state)
             }
         }
         val reveal = s(R.string.action_reveal)
         val up = s(R.string.action_move_up)
         val down = s(R.string.action_move_down)
         val remove = s(R.string.action_remove_favorite)
-        assertEquals(listOf(reveal, down, remove), customActions("Musique, dossier"))
-        assertEquals(listOf(reveal, s(R.string.action_open_with), s(R.string.action_share), up, down, remove), customActions("Facture.pdf, document PDF"))
+        val folderActions = customActions("Musique, dossier")
+        assertEquals(reveal, folderActions.first())
+        // Actions propres aux favoris, juste avant Sélectionner, Détails et Corbeille.
+        assertEquals(listOf(down, remove, s(R.string.action_select), s(R.string.action_details), s(R.string.action_move_to_trash)), folderActions.takeLast(5))
+        val fileActions = customActions("Facture.pdf, document PDF")
+        assertEquals(listOf(reveal, s(R.string.action_open_with), s(R.string.action_share), s(R.string.action_rename)), fileActions.take(4))
+        assertTrue(fileActions.containsAll(listOf(up, down, remove)))
         // Favori disparu : seulement le monter et le retirer.
         assertEquals(listOf(up, remove), customActions("Perdu"))
         // Lecture : nom, type, taille ; date inconnue jamais lue.
@@ -166,8 +174,12 @@ class ScreensAccessibilityTest {
         viewModel.setQuery("rapport")
         compose.waitUntil(10_000) { compose.onAllNodes(hasContentDescription("rapport annuel.pdf,", substring = true)).fetchSemanticsNodes().isNotEmpty() }
         val reveal = s(R.string.action_reveal)
-        assertEquals(listOf(reveal, s(R.string.action_open_with), s(R.string.action_share)), customActions("rapport annuel.pdf,"))
-        assertEquals(listOf(reveal), customActions("Rapports, dossier"))
+        // Les actions de l'Explorer, « Afficher dans le dossier » en tête (lot A).
+        val file = customActions("rapport annuel.pdf,")
+        assertEquals(listOf(reveal, s(R.string.action_open_with), s(R.string.action_share)), file.take(3))
+        assertEquals(s(R.string.action_move_to_trash), file.last())
+        val folder = customActions("Rapports, dossier")
+        assertEquals(listOf(reveal, s(R.string.action_rename)), folder.take(2))
         compose.onNode(hasContentDescription("rapport annuel.pdf,", substring = true)).onChildren().assertCountEquals(0)
     }
 

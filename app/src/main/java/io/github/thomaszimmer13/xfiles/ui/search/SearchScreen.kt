@@ -1,5 +1,6 @@
 package io.github.thomaszimmer13.xfiles.ui.search
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -7,6 +8,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.res.painterResource
 import io.github.thomaszimmer13.xfiles.ui.components.positioned
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -32,16 +39,22 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.thomaszimmer13.xfiles.R
 import io.github.thomaszimmer13.xfiles.a11y.FileDescriptions
 import io.github.thomaszimmer13.xfiles.ui.components.ItemRow
-import io.github.thomaszimmer13.xfiles.ui.components.RowAction
 import io.github.thomaszimmer13.xfiles.ui.components.StatusMessage
 import io.github.thomaszimmer13.xfiles.ui.components.XFilesTopBar
 import io.github.thomaszimmer13.xfiles.ui.components.itemIcon
 import io.github.thomaszimmer13.xfiles.ui.components.rememberFileLauncher
+import io.github.thomaszimmer13.xfiles.ui.files.FileActionsDialogs
+import io.github.thomaszimmer13.xfiles.ui.files.FileFocusEffect
+import io.github.thomaszimmer13.xfiles.ui.files.FileSelectionBar
+import io.github.thomaszimmer13.xfiles.ui.files.SelectionTopBar
+import io.github.thomaszimmer13.xfiles.ui.files.rememberFileRowContext
 import java.io.File
 
 /**
- * Recherche par nom. Ordre de balayage : Retour → titre (« Rechercher dans Documents ») → champ de recherche
- * → nombre de résultats → résultats → message d'état.
+ * Recherche par nom. Ordre de balayage : Retour → titre (« Rechercher dans Documents ») → Sélectionner
+ * → champ de recherche → nombre de résultats → résultats → message d'état.
+ * Chaque résultat a les actions de l'Explorer ; en mode sélection, le champ est masqué et les résultats
+ * deviennent des cases à cocher.
  * Le champ reçoit le focus à l'ouverture ; le résultat est annoncé après une pause de frappe.
  *
  * @param scope dossier où chercher (sous-dossiers compris) ; null = tous les emplacements.
@@ -65,14 +78,41 @@ fun SearchScreen(
     val fieldFocus = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { fieldFocus.requestFocus() } }
 
-    val revealLabel = stringResource(R.string.action_reveal)
-    val openWithLabel = stringResource(R.string.action_open_with)
-    val shareLabel = stringResource(R.string.action_share)
+    val actions = viewModel.actions
+    val actionsState by actions.state.collectAsStateWithLifecycle()
+    val row = rememberFileRowContext(actions, launcher, onOpen, onReveal)
+    BackHandler(enabled = actionsState.selecting) { actions.endSelection(moveFocusToTitle = false) }
+    val titleFocus = remember { FocusRequester() }
+    val rowFocus = remember { FocusRequester() }
+    val listState = rememberLazyListState()
+    var focusedPath by remember { mutableStateOf<String?>(null) }
+    FileFocusEffect(
+        actions, listState, titleFocus, rowFocus,
+        indexOf = { p -> state.results.orEmpty().indexOfFirst { it.item.path == p } },
+        onItem = { focusedPath = it },
+        listKey = state.results,
+    )
     val openLabel = stringResource(R.string.action_open)
 
     Column(Modifier.fillMaxSize()) {
-        XFilesTopBar(title = title, spokenTitle = spokenTitle, onBack = onBack)
-        OutlinedTextField(
+        if (actionsState.selecting) {
+            SelectionTopBar(actions, state.results.orEmpty().size, titleFocus)
+        } else {
+            XFilesTopBar(
+                title = title,
+                spokenTitle = spokenTitle,
+                onBack = onBack,
+                titleFocus = titleFocus,
+                actions = {
+                    if (!state.results.isNullOrEmpty()) {
+                        IconButton(onClick = { actions.startSelection() }) {
+                            Icon(painterResource(R.drawable.ic_select), contentDescription = stringResource(R.string.action_select))
+                        }
+                    }
+                },
+            )
+        }
+        if (!actionsState.selecting) OutlinedTextField(
             value = state.query,
             onValueChange = viewModel::setQuery,
             label = { Text(stringResource(R.string.search_label)) },
@@ -92,7 +132,7 @@ fun SearchScreen(
             results.isEmpty() -> stringResource(R.string.search_none)
             else -> pluralStringResource(R.plurals.search_count, results.size, results.size)
         }
-        if (summary != null) {
+        if (summary != null && !actionsState.selecting) {
             Text(
                 summary,
                 style = MaterialTheme.typography.bodySmall,
@@ -111,7 +151,7 @@ fun SearchScreen(
                     )
                 }
             } else {
-                LazyColumn(Modifier.fillMaxSize()) {
+                LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
                     itemsIndexed(results, key = { _, it -> it.item.path }) { index, result ->
                         val item = result.item
                         val where = result.parents.joinToString(", ")
@@ -126,18 +166,19 @@ fun SearchScreen(
                             ),
                             clickLabel = openLabel,
                             onClick = { launcher.open(item.path, item.name, item.isDirectory) },
-                            actions = buildList {
-                                add(RowAction(revealLabel) { onReveal(item.path) })
-                                if (!item.isDirectory) {
-                                    add(RowAction(openWithLabel) { launcher.openWith(item.path, item.name) })
-                                    add(RowAction(shareLabel) { launcher.share(item.path, item.name) })
-                                }
-                            },
+                            actions = row.rowActions(item, actionsState.favorites),
+                            focusRequester = if (item.path == focusedPath) rowFocus else null,
+                            selecting = actionsState.selecting,
+                            selected = item.path in actionsState.selected,
+                            onToggle = { actions.toggleSelection(item) },
                         )
                     }
                 }
             }
         }
+        if (actionsState.selecting) FileSelectionBar(actions, row)
         StatusMessage(announcement)
     }
+
+    FileActionsDialogs(actions)
 }

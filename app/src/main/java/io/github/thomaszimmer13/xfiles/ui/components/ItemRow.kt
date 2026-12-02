@@ -1,5 +1,6 @@
 package io.github.thomaszimmer13.xfiles.ui.components
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Column
@@ -9,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -19,6 +21,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -33,7 +40,10 @@ class RowAction(val label: String, val run: () -> Unit)
 /**
  * Ligne de liste : un seul élément TalkBack qui lit [spoken] ; appui double = [onClick] (« Appuyez deux fois
  * pour [clickLabel] ») ; les autres actions sont des actions personnalisées, dans l'ordre de [actions].
- * Utilisée par la recherche, les récents, les favoris et les archives.
+ * Utilisée par la recherche, les récents, les favoris, les catégories et les archives.
+ *
+ * En mode sélection ([selecting]), la ligne devient une case à cocher (« …, case à cocher, cochée ») :
+ * appui double = [onToggle], sans autre action, comme dans l'Explorer.
  */
 @Composable
 fun ItemRow(
@@ -45,7 +55,12 @@ fun ItemRow(
     onClick: (() -> Unit)?,
     actions: List<RowAction> = emptyList(),
     focusRequester: FocusRequester? = null,
+    selecting: Boolean = false,
+    selected: Boolean = false,
+    onToggle: (() -> Unit)? = null,
 ) {
+    val checkLabel = stringResource(if (selected) io.github.thomaszimmer13.xfiles.R.string.toggle_unselect else io.github.thomaszimmer13.xfiles.R.string.toggle_select)
+    val checking = selecting && onToggle != null
     Column {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -53,15 +68,33 @@ fun ItemRow(
                 .fillMaxWidth()
                 .heightIn(min = 56.dp)
                 .then(if (focusRequester != null) Modifier.focusRequester(focusRequester).focusable() else Modifier)
+                .then(if (checking && selected) Modifier.background(MaterialTheme.colorScheme.secondaryContainer) else Modifier)
                 .clearAndSetSemantics {
                     contentDescription = spoken
+                    if (checking) {
+                        role = Role.Checkbox
+                        toggleableState = ToggleableState(selected)
+                        onClick(label = checkLabel) { onToggle?.invoke(); true }
+                        return@clearAndSetSemantics
+                    }
                     if (onClick != null) onClick(label = clickLabel) { onClick(); true }
                     if (actions.isNotEmpty()) customActions = actions.map { a -> CustomAccessibilityAction(a.label) { a.run(); true } }
                 }
-                .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+                .then(
+                    when {
+                        checking -> Modifier.clickable { onToggle?.invoke() }
+                        onClick != null -> Modifier.clickable(onClick = onClick)
+                        else -> Modifier
+                    },
+                )
                 .padding(horizontal = 16.dp, vertical = 8.dp),
         ) {
-            Icon(painterResource(icon), contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+            if (checking) {
+                // Décoratif : l'état est déjà porté par la ligne (case à cocher pour TalkBack).
+                Checkbox(checked = selected, onCheckedChange = null)
+            } else {
+                Icon(painterResource(icon), contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+            }
             Spacer(Modifier.width(16.dp))
             Column {
                 Text(title, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)

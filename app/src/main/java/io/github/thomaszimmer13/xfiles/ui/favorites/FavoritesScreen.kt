@@ -1,12 +1,19 @@
 package io.github.thomaszimmer13.xfiles.ui.favorites
 
 import android.app.Application
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.res.painterResource
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -43,6 +50,16 @@ import io.github.thomaszimmer13.xfiles.ui.components.itemIcon
 import io.github.thomaszimmer13.xfiles.ui.components.positioned
 import io.github.thomaszimmer13.xfiles.ui.components.IncomingBanner
 import io.github.thomaszimmer13.xfiles.ui.components.rememberFileLauncher
+import io.github.thomaszimmer13.xfiles.ui.components.SelectionExtra
+import io.github.thomaszimmer13.xfiles.ui.files.FileActions
+import io.github.thomaszimmer13.xfiles.ui.files.FileActionsDialogs
+import io.github.thomaszimmer13.xfiles.ui.files.FileActionsState
+import io.github.thomaszimmer13.xfiles.ui.files.FileFocusEffect
+import io.github.thomaszimmer13.xfiles.ui.files.FileListHost
+import io.github.thomaszimmer13.xfiles.ui.files.FileRowContext
+import io.github.thomaszimmer13.xfiles.ui.files.FileSelectionBar
+import io.github.thomaszimmer13.xfiles.ui.files.SelectionTopBar
+import io.github.thomaszimmer13.xfiles.ui.files.rememberFileRowContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -62,7 +79,7 @@ data class FavoritesUiState(
     val movedPath: String? = null,
 )
 
-class FavoritesViewModel(application: Application) : AndroidViewModel(application) {
+class FavoritesViewModel(application: Application) : AndroidViewModel(application), FileListHost {
     private val container = (application as XFilesApplication).container
     private val preferences = container.preferences
     private val volumes = container.volumeRepository
@@ -70,6 +87,14 @@ class FavoritesViewModel(application: Application) : AndroidViewModel(applicatio
     private val _state = MutableStateFlow(FavoritesUiState())
     val state: StateFlow<FavoritesUiState> = _state.asStateFlow()
     val announcer = Announcer(viewModelScope)
+
+    /** Actions de l'Explorer sur les favoris (corbeille, sélection, renommer…). */
+    val actions = FileActions(application, viewModelScope, announcer, this)
+
+    override fun displayed(): List<FileItem> = _state.value.let { s -> (s.folders + s.files).mapNotNull { it.item } }
+
+    /** Un favori mis à la corbeille n'a plus de raison de rester dans les favoris. */
+    override suspend fun onRemoved(paths: Set<String>) = paths.forEach { preferences.removeFavorite(it) }
     private var paths: List<String> = emptyList()
 
     init {
@@ -85,7 +110,7 @@ class FavoritesViewModel(application: Application) : AndroidViewModel(applicatio
         viewModelScope.launch { refresh() }
     }
 
-    private suspend fun refresh() {
+    override suspend fun refresh() {
         val all = withContext(Dispatchers.IO) {
             val roots = volumes.volumeRoots()
             paths.map { path ->
@@ -131,17 +156,34 @@ class FavoritesViewModel(application: Application) : AndroidViewModel(applicatio
         _state.value = _state.value.copy(movedPath = null)
     }
 
+    /** Retire des favoris ; le focus passe au voisin. */
     fun remove(favorite: Favorite) {
         viewModelScope.launch {
-            preferences.toggleFavorite(favorite.path)
+            val before = _state.value.let { s -> (s.folders + s.files).map { it.path } }
+            preferences.removeFavorite(favorite.path)
+            paths = paths - favorite.path
+            refresh()
+            actions.focusAfter(before, setOf(favorite.path))
             announcer.announce(getApplication<Application>().getString(R.string.favorite_removed, favorite.name))
+        }
+    }
+
+    /** Sélection : retire des favoris tous les éléments cochés. */
+    fun removeSelection() {
+        actions.runOnSelection { items ->
+            items.forEach { preferences.removeFavorite(it.path) }
+            paths = paths - items.map { it.path }.toSet()
+            val res = getApplication<Application>().resources
+            announcer.announce(res.getQuantityString(R.plurals.favorites_removed_many, items.size, items.size))
         }
     }
 }
 
 /**
  * Onglet Favoris : sections « Dossiers » et « Fichiers ».
- * Appui double : ouvrir ; actions : afficher dans le dossier, (ouvrir avec, partager), retirer des favoris.
+ * Appui double : ouvrir ; actions : celles de l'Explorer (afficher dans le dossier, ouvrir avec, partager,
+ * renommer, copier, déplacer…), plus Monter, Descendre et Retirer des favoris, puis Sélectionner, Détails
+ * et Mettre à la corbeille. En mode sélection, les lignes deviennent des cases à cocher.
  */
 @Composable
 fun FavoritesScreen(
@@ -154,6 +196,13 @@ fun FavoritesScreen(
     val announcement by viewModel.announcer.message.collectAsStateWithLifecycle()
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.reload() }
     val launcher = rememberFileLauncher(onRoute = onOpen, onProblem = { viewModel.announcer.announce(it) })
+    val actions = viewModel.actions
+    val actionsState by actions.state.collectAsStateWithLifecycle()
+    val row = rememberFileRowContext(actions, launcher, onOpen, onReveal)
+    BackHandler(enabled = actionsState.selecting) { actions.endSelection(moveFocusToTitle = false) }
+    val titleFocus = remember { FocusRequester() }
+    val listState = rememberLazyListState()
+    var actionFocus by remember { mutableStateOf<String?>(null) }
     val rowFocus = remember { FocusRequester() }
     val focusTarget = focusPath?.let { target ->
         (state.folders + state.files).firstOrNull { target == it.path || target.startsWith(it.path + "/") }?.path
@@ -170,11 +219,42 @@ fun FavoritesScreen(
         runCatching { rowFocus.requestFocus() }
         viewModel.consumeMoved()
     }
-    val focusedPath = moved ?: focusTarget
+    // Position d'un chemin dans la liste, en-têtes de section compris.
+    fun indexOf(path: String): Int {
+        var index = 0
+        if (state.folders.isNotEmpty()) {
+            index++
+            state.folders.indexOfFirst { it.path == path }.let { if (it >= 0) return index + it }
+            index += state.folders.size
+        }
+        if (state.files.isNotEmpty()) {
+            index++
+            state.files.indexOfFirst { it.path == path }.let { if (it >= 0) return index + it }
+        }
+        return -1
+    }
+    FileFocusEffect(actions, listState, titleFocus, rowFocus, ::indexOf, onItem = { actionFocus = it }, listKey = state)
+    val focusedPath = moved ?: actionFocus ?: focusTarget
+    val total = (state.folders + state.files).count { it.item != null }
+    val removeLabel = stringResource(R.string.action_remove_favorite)
 
     Column(Modifier.fillMaxSize()) {
-        XFilesTopBar(title = stringResource(R.string.tab_favorites))
-        IncomingBanner(onSaveHere = null)
+        if (actionsState.selecting) {
+            SelectionTopBar(actions, total, titleFocus)
+        } else {
+            XFilesTopBar(
+                title = stringResource(R.string.tab_favorites),
+                titleFocus = titleFocus,
+                actions = {
+                    if (total > 0) {
+                        IconButton(onClick = { actions.startSelection() }) {
+                            Icon(painterResource(R.drawable.ic_select), contentDescription = stringResource(R.string.action_select))
+                        }
+                    }
+                },
+            )
+            IncomingBanner(onSaveHere = null)
+        }
         Box(Modifier.weight(1f)) {
             if (state.loaded && state.folders.isEmpty() && state.files.isEmpty()) {
                 Text(
@@ -184,24 +264,29 @@ fun FavoritesScreen(
                     modifier = Modifier.fillMaxSize().padding(24.dp).align(Alignment.Center),
                 )
             } else {
-                LazyColumn(Modifier.fillMaxSize()) {
+                LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
                     if (state.folders.isNotEmpty()) {
                         item(key = "h-folders") { SectionHeader(stringResource(R.string.section_folders)) }
                         itemsIndexed(state.folders, key = { _, it -> "d:" + it.path }) { index, fav ->
-                            FavoriteRow(fav, index, state.folders.size, if (fav.path == focusedPath) rowFocus else null, launcher::open, onReveal, viewModel::remove, viewModel::move, launcher)
+                            FavoriteRow(fav, index, state.folders.size, if (fav.path == focusedPath) rowFocus else null, launcher::open, viewModel::remove, viewModel::move, row, actionsState)
                         }
                     }
                     if (state.files.isNotEmpty()) {
                         item(key = "h-files") { SectionHeader(stringResource(R.string.section_files)) }
                         itemsIndexed(state.files, key = { _, it -> "f:" + it.path }) { index, fav ->
-                            FavoriteRow(fav, index, state.files.size, if (fav.path == focusedPath) rowFocus else null, launcher::open, onReveal, viewModel::remove, viewModel::move, launcher)
+                            FavoriteRow(fav, index, state.files.size, if (fav.path == focusedPath) rowFocus else null, launcher::open, viewModel::remove, viewModel::move, row, actionsState)
                         }
                     }
                 }
             }
         }
+        if (actionsState.selecting) {
+            FileSelectionBar(actions, row, extras = listOf(SelectionExtra(R.drawable.ic_close, removeLabel, viewModel::removeSelection)))
+        }
         StatusMessage(announcement)
     }
+
+    FileActionsDialogs(actions)
 }
 
 @Composable
@@ -211,10 +296,10 @@ internal fun FavoriteRow(
     count: Int,
     focusRequester: FocusRequester?,
     open: (String, String, Boolean) -> Unit,
-    onReveal: (String) -> Unit,
     onRemove: (Favorite) -> Unit,
     onMove: (Favorite, Boolean) -> Unit,
-    launcher: io.github.thomaszimmer13.xfiles.ui.components.FileLauncher,
+    row: FileRowContext,
+    actionsState: FileActionsState,
 ) {
     val item = fav.item
     val where = fav.parents.joinToString(", ")
@@ -234,17 +319,18 @@ internal fun FavoriteRow(
         clickLabel = stringResource(R.string.action_open),
         onClick = item?.let { { open(it.path, it.name, it.isDirectory) } },
         focusRequester = focusRequester,
-        actions = buildList {
-            if (item != null) {
-                add(RowAction(stringResource(R.string.action_reveal)) { onReveal(item.path) })
-                if (!item.isDirectory) {
-                    add(RowAction(stringResource(R.string.action_open_with)) { launcher.openWith(item.path, item.name) })
-                    add(RowAction(stringResource(R.string.action_share)) { launcher.share(item.path, item.name) })
-                }
+        actions = run {
+            // Propres aux favoris : Monter, Descendre, Retirer des favoris (seules actions d'un favori introuvable).
+            val own = buildList {
+                if (index > 0) add(RowAction(stringResource(R.string.action_move_up)) { onMove(fav, true) })
+                if (index < count - 1) add(RowAction(stringResource(R.string.action_move_down)) { onMove(fav, false) })
+                add(RowAction(stringResource(R.string.action_remove_favorite)) { onRemove(fav) })
             }
-            if (index > 0) add(RowAction(stringResource(R.string.action_move_up)) { onMove(fav, true) })
-            if (index < count - 1) add(RowAction(stringResource(R.string.action_move_down)) { onMove(fav, false) })
-            add(RowAction(stringResource(R.string.action_remove_favorite)) { onRemove(fav) })
+            if (item == null) own else row.rowActions(item, favorites = null, extras = own)
         },
+        // Un favori introuvable ne peut pas être coché.
+        selecting = actionsState.selecting && item != null,
+        selected = item != null && item.path in actionsState.selected,
+        onToggle = item?.let { { row.actions.toggleSelection(it) } },
     )
 }

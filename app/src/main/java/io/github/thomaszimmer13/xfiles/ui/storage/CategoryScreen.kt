@@ -1,6 +1,7 @@
 package io.github.thomaszimmer13.xfiles.ui.storage
 
 import android.app.Application
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -8,6 +9,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -15,12 +18,11 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -40,21 +42,22 @@ import io.github.thomaszimmer13.xfiles.ui.components.Announcer
 import io.github.thomaszimmer13.xfiles.ui.components.FocusOnceEffect
 import io.github.thomaszimmer13.xfiles.ui.components.IncomingBanner
 import io.github.thomaszimmer13.xfiles.ui.components.ItemRow
-import io.github.thomaszimmer13.xfiles.ui.components.RowAction
 import io.github.thomaszimmer13.xfiles.ui.components.StatusMessage
 import io.github.thomaszimmer13.xfiles.ui.components.XFilesTopBar
 import io.github.thomaszimmer13.xfiles.ui.components.itemIcon
 import io.github.thomaszimmer13.xfiles.ui.components.positioned
 import io.github.thomaszimmer13.xfiles.ui.components.rememberFileLauncher
-import io.github.thomaszimmer13.xfiles.ui.explorer.TrashConfirmDialog
-import io.github.thomaszimmer13.xfiles.ui.explorer.focusAfterRemoval
-import io.github.thomaszimmer13.xfiles.ui.explorer.FocusRequest
+import io.github.thomaszimmer13.xfiles.ui.files.FileActions
+import io.github.thomaszimmer13.xfiles.ui.files.FileActionsDialogs
+import io.github.thomaszimmer13.xfiles.ui.files.FileFocusEffect
+import io.github.thomaszimmer13.xfiles.ui.files.FileListHost
+import io.github.thomaszimmer13.xfiles.ui.files.FileSelectionBar
+import io.github.thomaszimmer13.xfiles.ui.files.SelectionTopBar
+import io.github.thomaszimmer13.xfiles.ui.files.rememberFileRowContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -67,15 +70,40 @@ data class CategoryUiState(
     val category: Category? = null,
     val entries: List<CategoryEntry> = emptyList(),
     val loading: Boolean = true,
-    val focusRequest: FocusRequest? = null,
 )
 
-class CategoryViewModel(application: Application) : AndroidViewModel(application) {
+class CategoryViewModel(application: Application) : AndroidViewModel(application), FileListHost {
     private val container = (application as XFilesApplication).container
     private val _state = MutableStateFlow(CategoryUiState())
     val state: StateFlow<CategoryUiState> = _state.asStateFlow()
     val announcer = Announcer(viewModelScope)
-    val confirmTrash = container.preferences.confirmTrash.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), true)
+
+    /** Actions de l'Explorer sur les fichiers de la catégorie (corbeille, sélection, renommer…). */
+    val actions = FileActions(application, viewModelScope, announcer, this)
+
+    /** Chemins d'une catégorie (index des médias d'Android) ; remplaçable dans les tests. */
+    internal var source: (Category) -> List<String> = { Categories.paths(getApplication(), it) }
+
+    override fun displayed(): List<FileItem> = _state.value.entries.map { it.item }
+
+    /** Après une opération : les fichiers disparus sont retirés, les autres relus (taille, date). */
+    override suspend fun refresh() {
+        val roots = container.volumeRepository.volumeRoots()
+        val updated = withContext(Dispatchers.IO) {
+            _state.value.entries.mapNotNull { e -> File(e.item.path).takeIf { it.isFile }?.let { describe(it, roots) } }
+        }
+        _state.update { it.copy(entries = updated) }
+    }
+
+    /** Un fichier renommé reste à sa place dans la liste. */
+    override suspend fun onRenamed(oldPath: String, newPath: String) {
+        val roots = container.volumeRepository.volumeRoots()
+        val renamed = withContext(Dispatchers.IO) { describe(File(newPath), roots) }
+        _state.update { s -> s.copy(entries = s.entries.map { if (it.item.path == oldPath) renamed else it }) }
+    }
+
+    private fun describe(file: File, roots: List<Pair<String, String>>) =
+        CategoryEntry(fileItemOf(file), Breadcrumbs.of(file.parent.orEmpty(), roots).map { c -> c.name })
 
     fun load(category: Category, force: Boolean = false) {
         if (!force && _state.value.category == category && !_state.value.loading) return
@@ -83,42 +111,21 @@ class CategoryViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             val entries = withContext(Dispatchers.IO) {
                 val roots = container.volumeRepository.volumeRoots()
-                runCatching { Categories.paths(getApplication(), category) }.getOrDefault(emptyList())
+                runCatching { source(category) }.getOrDefault(emptyList())
                     .map(::File).filter { it.isFile }
-                    .map { CategoryEntry(fileItemOf(it), Breadcrumbs.of(it.parent.orEmpty(), roots).map { c -> c.name }) }
+                    .map { describe(it, roots) }
             }
             _state.update { it.copy(entries = entries, loading = false) }
         }
     }
-
-    fun remove(entry: CategoryEntry, permanent: Boolean) {
-        viewModelScope.launch {
-            val app = getApplication<Application>()
-            val before = _state.value.entries.map { it.item.path }
-            val result = removeAll(listOf(entry.item.path), permanent, container.trash, container.fileSource)
-            if (result.removed.isEmpty()) {
-                container.feedback.failure()
-                announcer.announce(app.getString(R.string.op_failed, entry.item.name))
-                return@launch
-            }
-            container.feedback.success()
-            _state.update {
-                it.copy(
-                    entries = it.entries.filter { e -> e.item.path !in result.removed },
-                    focusRequest = focusAfterRemoval(before, result.removed),
-                )
-            }
-            announcer.announce(app.getString(if (permanent) R.string.deleted_forever else R.string.moved_to_trash, entry.item.name))
-        }
-    }
-
-    fun consumeFocus() = _state.update { it.copy(focusRequest = null) }
 }
 
 /**
  * Une catégorie (Images, Vidéos, Audio, Documents, Archives, APK), du plus récent au plus ancien.
- * Ordre de balayage : Retour → titre (« Images, 245 éléments ») → fichiers.
- * Appui double : ouvrir ; actions : ouvrir avec, partager, afficher dans le dossier, mettre à la corbeille.
+ * Ordre de balayage : Retour → titre (« Images, 245 éléments ») → Sélectionner → fichiers.
+ * Appui double : ouvrir ; actions : celles de l'Explorer (afficher dans le dossier, ouvrir avec, partager,
+ * renommer, copier, déplacer…, sélectionner, détails, mettre à la corbeille).
+ * En mode sélection, les fichiers deviennent des cases à cocher (supprimer ou déplacer 20 photos d'un coup).
  */
 @Composable
 fun CategoryScreen(
@@ -132,8 +139,10 @@ fun CategoryScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val announcement by viewModel.announcer.message.collectAsStateWithLifecycle()
     val launcher = rememberFileLauncher(onRoute = onOpen, onProblem = { viewModel.announcer.announce(it) })
-    var trashPath by rememberSaveable { mutableStateOf<String?>(null) }
-    val confirmTrash by viewModel.confirmTrash.collectAsStateWithLifecycle()
+    val actions = viewModel.actions
+    val actionsState by actions.state.collectAsStateWithLifecycle()
+    val row = rememberFileRowContext(actions, launcher, onOpen, onReveal)
+    BackHandler(enabled = actionsState.selecting) { actions.endSelection(moveFocusToTitle = false) }
 
     val ready = state.category == category && !state.loading
     val title = stringResource(categoryLabel(category))
@@ -142,36 +151,35 @@ fun CategoryScreen(
     val rowFocus = remember { FocusRequester() }
     val listState = rememberLazyListState()
     FocusOnceEffect(ready = true) { titleFocus.requestFocus() }
-
-    val focusRequest = state.focusRequest
-    val focusPath = (focusRequest as? FocusRequest.Item)?.path
-    LaunchedEffect(focusRequest, state.entries) {
-        when (focusRequest) {
-            null -> return@LaunchedEffect
-            FocusRequest.Title -> {
-                withFrameNanos { }
-                runCatching { titleFocus.requestFocus() }
-            }
-            is FocusRequest.Item -> {
-                val index = state.entries.indexOfFirst { it.item.path == focusRequest.path }
-                if (index < 0) return@LaunchedEffect
-                listState.scrollToItem(index)
-                withFrameNanos { }
-                runCatching { rowFocus.requestFocus() }
-            }
-        }
-        viewModel.consumeFocus()
-    }
+    var focusPath by remember { mutableStateOf<String?>(null) }
+    FileFocusEffect(
+        actions, listState, titleFocus, rowFocus,
+        indexOf = { p -> state.entries.indexOfFirst { it.item.path == p } },
+        onItem = { focusPath = it },
+        listKey = state.entries,
+    )
 
     val openLabel = stringResource(R.string.action_open)
-    val openWithLabel = stringResource(R.string.action_open_with)
-    val shareLabel = stringResource(R.string.action_share)
-    val revealLabel = stringResource(R.string.action_reveal)
-    val trashLabel = stringResource(R.string.action_move_to_trash)
 
     Column(Modifier.fillMaxSize()) {
-        XFilesTopBar(title = title, spokenTitle = spokenTitle, onBack = onBack, titleFocus = titleFocus)
-        IncomingBanner(onSaveHere = null)
+        if (actionsState.selecting) {
+            SelectionTopBar(actions, state.entries.size, titleFocus)
+        } else {
+            XFilesTopBar(
+                title = title,
+                spokenTitle = spokenTitle,
+                onBack = onBack,
+                titleFocus = titleFocus,
+                actions = {
+                    if (ready && state.entries.isNotEmpty()) {
+                        IconButton(onClick = { actions.startSelection() }) {
+                            Icon(painterResource(R.drawable.ic_select), contentDescription = stringResource(R.string.action_select))
+                        }
+                    }
+                },
+            )
+            IncomingBanner(onSaveHere = null)
+        }
         Box(Modifier.weight(1f)) {
             when {
                 !ready -> Centered(stringResource(R.string.folder_loading))
@@ -192,36 +200,20 @@ fun CategoryScreen(
                             clickLabel = openLabel,
                             onClick = { launcher.open(item.path, item.name, false) },
                             focusRequester = if (item.path == focusPath) rowFocus else null,
-                            actions = listOf(
-                                RowAction(openWithLabel) { launcher.openWith(item.path, item.name) },
-                                RowAction(shareLabel) { launcher.share(item.path, item.name) },
-                                RowAction(revealLabel) { onReveal(item.path) },
-                                RowAction(trashLabel) { if (confirmTrash) trashPath = item.path else viewModel.remove(entry, permanent = false) },
-                            ),
+                            actions = row.rowActions(item, actionsState.favorites),
+                            selecting = actionsState.selecting,
+                            selected = item.path in actionsState.selected,
+                            onToggle = { actions.toggleSelection(item) },
                         )
                     }
                 }
             }
         }
+        if (actionsState.selecting) FileSelectionBar(actions, row)
         StatusMessage(announcement)
     }
 
-    val trashEntry = trashPath?.let { p -> state.entries.firstOrNull { it.item.path == p } }
-    if (trashEntry != null) {
-        TrashConfirmDialog(
-            trashMessage = stringResource(R.string.confirm_trash_message, trashEntry.item.name),
-            deleteMessage = stringResource(R.string.confirm_delete_message, trashEntry.item.name),
-            onMoveToTrash = {
-                trashPath = null
-                viewModel.remove(trashEntry, permanent = false)
-            },
-            onDeleteForever = {
-                trashPath = null
-                viewModel.remove(trashEntry, permanent = true)
-            },
-            onDismiss = { trashPath = null },
-        )
-    }
+    FileActionsDialogs(actions)
 }
 
 fun categoryLabel(category: Category): Int = when (category) {

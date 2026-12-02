@@ -71,6 +71,11 @@ Notation : **D** = toucher deux fois, **G/D** = balayer à gauche/à droite,
 
 - [ ] Recherche : résultats lus avec leur dossier ; actions Afficher dans le dossier, Ouvrir avec, Partager.
 - [ ] La recherche ne boucle pas sur un dossier contenant un lien symbolique vers son parent.
+- [ ] Récents, Recherche, Favoris et Catégories : une ligne propose Renommer, Copier, Déplacer, Sélectionner, Détails et, en dernier, Mettre à la corbeille.
+- [ ] Récents : « Mettre à la corbeille » sur un fichier ouvert récemment ; le focus va au voisin et le fichier quitte l'historique.
+- [ ] Catégorie Images : « Sélectionner », cocher trois photos, « Corbeille » ; « 3 éléments mis à la corbeille. » ; le focus va à la photo suivante.
+- [ ] Favoris : sélection de deux favoris, puis « Retirer des favoris » ; les fichiers eux-mêmes restent.
+- [ ] Renommage par lot depuis les Récents avec des fichiers de deux dossiers : refus expliqué.
 - [ ] Favoris : Monter, Descendre, Retirer ; le focus suit l'élément déplacé.
 - [ ] Corbeille : Restaurer, Supprimer définitivement ; un élément revient à son emplacement d'origine.
 

@@ -61,7 +61,8 @@ class FolderScreenTest {
         compose.setContent {
             FolderScreen(path = dir.path, focusPath = null, onOpen = {}, onBack = {}, onJump = {}, rootLabel = "Explorer", viewModel = viewModel)
         }
-        compose.waitUntil(10_000) { compose.onAllNodes(hasContentDescription("c.txt,", substring = true)).fetchSemanticsNodes().isNotEmpty() }
+        // Délai large : le premier test d'une JVM paie le démarrage de Compose et de Robolectric.
+        compose.waitUntil(30_000) { compose.onAllNodes(hasContentDescription("c.txt,", substring = true)).fetchSemanticsNodes().isNotEmpty() }
     }
 
     @Test fun rowsAreSingleNodesReadInOrder() {
