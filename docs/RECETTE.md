@@ -40,6 +40,7 @@ Notation : **D** = toucher deux fois, **G/D** = balayer à gauche/à droite,
 
 - [ ] Parcourir un zip, un 7z, un RAR 4, un RAR 5 et une image ISO comme des dossiers.
 - [ ] Extraire tout et un seul élément de chacun.
+- [ ] Dans une archive : « Sélectionner », cocher deux fichiers, « Extraire » : un seul bilan ; « Partager » sur la sélection ; « Détails » sur un élément.
 - [ ] Un RAR chiffré annonce clairement qu'il ne peut pas être extrait.
 - [ ] Zip protégé : le mot de passe est demandé une fois, puis oublié après avoir quitté l'archive.
 - [ ] Archive très compressée (bombe de test, ratio > 100, plus de 1 Gio) : une confirmation est demandée ; « Annuler » ne laisse rien.
@@ -52,6 +53,9 @@ Notation : **D** = toucher deux fois, **G/D** = balayer à gauche/à droite,
 - [ ] Ligne distante : Télécharger, Partager (fichier), Renommer, Détails, Copier le chemin, Supprimer du serveur.
 - [ ] Après suppression distante, le focus va au voisin ; au retour d'un sous-dossier distant, sur ce sous-dossier.
 - [ ] Détails d'un élément distant : pas de taille ni de date inventées.
+- [ ] Dossier distant : « Sélectionner », cocher trois fichiers, « Télécharger » : un seul bilan, les fichiers sont dans Téléchargements.
+- [ ] Dossier distant : sélection puis « Supprimer du serveur » : confirmation avec le nombre, bilan, focus sur le voisin.
+- [ ] Fichier distant : « Ouvrir avec » propose les applications du téléphone.
 - [ ] Google Drive, OneDrive, Dropbox : connexion dans le navigateur, retour dans XFiles, listage.
 - [ ] Coffre : mauvais mot de passe annoncé comme tel ; serveur injoignable annoncé comme panne, pas comme mauvais mot de passe.
 - [ ] Coffre ouvert : l'aperçu de l'app est masqué dans les applications récentes.
@@ -78,6 +82,7 @@ Notation : **D** = toucher deux fois, **G/D** = balayer à gauche/à droite,
 - [ ] Renommage par lot depuis les Récents avec des fichiers de deux dossiers : refus expliqué.
 - [ ] Favoris : Monter, Descendre, Retirer ; le focus suit l'élément déplacé.
 - [ ] Corbeille : Restaurer, Supprimer définitivement ; un élément revient à son emplacement d'origine.
+- [ ] Corbeille : « Sélectionner », cocher deux éléments, « Restaurer » ; « 2 éléments restaurés… » ; le focus va au voisin.
 
 ## 8. Lecteurs
 

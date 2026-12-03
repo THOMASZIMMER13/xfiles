@@ -49,6 +49,13 @@ data class RemoteFolderUiState(
     val sealRequest: Boolean = false,
     /** Où placer le focus TalkBack après une création, un renommage ou une suppression (audit M-06). */
     val focusRequest: FocusRequest? = null,
+    /** Mode sélection : un appui double coche ou décoche (lot B). */
+    val selecting: Boolean = false,
+    val selected: Set<String> = emptySet(),
+    /** Fichier copié dans le cache, à proposer à « Ouvrir avec ». */
+    val openingWith: File? = null,
+    /** Fichiers de la sélection copiés dans le cache, à partager ensemble. */
+    val sharingMany: List<File>? = null,
     /** Fichier téléchargé dans le cache, à partager. */
     val sharing: File? = null,
 )
@@ -220,30 +227,54 @@ class RemoteFolderViewModel(application: Application) : AndroidViewModel(applica
 
     fun rejectHostKey() = _state.update { it.copy(hostKey = null, loading = false, error = text(R.string.remote_host_key_rejected)) }
 
+    private enum class Use { OPEN, SHARE, OPEN_WITH }
+
     /** Fichier : copié dans le cache (réutilisé s'il n'a pas changé), puis ouvert. */
-    fun open(entry: RemoteEntry) = cached(entry, share = false)
+    fun open(entry: RemoteEntry) = cached(entry, Use.OPEN)
 
     /** Fichier : copié dans le cache, puis proposé au menu Partager d'Android. */
-    fun share(entry: RemoteEntry) = cached(entry, share = true)
+    fun share(entry: RemoteEntry) = cached(entry, Use.SHARE)
 
-    private fun cached(entry: RemoteEntry, share: Boolean) {
-        val server = _state.value.server ?: return
-        if (entry.isDirectory) return
-        val ready: (File) -> Unit = { f -> _state.update { if (share) it.copy(sharing = f) else it.copy(opened = f) } }
+    /** Fichier : copié dans le cache, puis proposé au choix « Ouvrir avec » (lot B). */
+    fun openWith(entry: RemoteEntry) = cached(entry, Use.OPEN_WITH)
+
+    /** Copie locale de [entry] dans le cache de ce serveur, ou null si son nom est piégé (C-01). */
+    private fun cacheFile(server: RemoteServer, entry: RemoteEntry): File? {
         val root = File(getApplication<Application>().cacheDir, "remote/${server.id}")
         val target = File(root, entry.path.trimStart('/'))
-        // Nom piégé venu du serveur : jamais d'écriture hors du cache de ce serveur (C-01).
-        if (!RemoteClient.inside(root, target) || target == root) return announcer.announce(text(R.string.remote_error_protocol))
-        if (target.exists() && target.length() == entry.size && (entry.lastModified == 0L || target.lastModified() == entry.lastModified)) {
+        return target.takeIf { RemoteClient.inside(root, it) && it != root }
+    }
+
+    private fun upToDate(target: File, entry: RemoteEntry) =
+        target.exists() && target.length() == entry.size && (entry.lastModified == 0L || target.lastModified() == entry.lastModified)
+
+    private fun fetchToCache(c: RemoteClient, entry: RemoteEntry, target: File, onProgress: (Long, Long) -> Unit) {
+        target.parentFile?.mkdirs()
+        val tmp = File(target.path + ".part")
+        tmp.outputStream().use { out -> c.download(entry.path, out) { done, total -> onProgress(done, if (total > 0) total else entry.size) } }
+        tmp.renameTo(target)
+        if (entry.lastModified > 0) target.setLastModified(entry.lastModified)
+    }
+
+    private fun cached(entry: RemoteEntry, use: Use) {
+        val server = _state.value.server ?: return
+        if (entry.isDirectory) return
+        val ready: (File) -> Unit = { f ->
+            _state.update {
+                when (use) {
+                    Use.OPEN -> it.copy(opened = f)
+                    Use.SHARE -> it.copy(sharing = f)
+                    Use.OPEN_WITH -> it.copy(openingWith = f)
+                }
+            }
+        }
+        val target = cacheFile(server, entry) ?: return announcer.announce(text(R.string.remote_error_protocol))
+        if (upToDate(target, entry)) {
             ready(target)
             return
         }
         transfer(text(R.string.remote_opening, entry.name)) { onProgress ->
-            target.parentFile?.mkdirs()
-            val tmp = File(target.path + ".part")
-            sessions.use(server) { c -> tmp.outputStream().use { out -> c.download(entry.path, out) { done, total -> onProgress(done, if (total > 0) total else entry.size) } } }
-            tmp.renameTo(target)
-            if (entry.lastModified > 0) target.setLastModified(entry.lastModified)
+            sessions.use(server) { c -> fetchToCache(c, entry, target, onProgress) }
             ready(target)
             null
         }
@@ -252,6 +283,115 @@ class RemoteFolderViewModel(application: Application) : AndroidViewModel(applica
     fun consumeOpened() = _state.update { it.copy(opened = null) }
 
     fun consumeSharing() = _state.update { it.copy(sharing = null) }
+
+    fun consumeOpeningWith() = _state.update { it.copy(openingWith = null) }
+
+    fun consumeSharingMany() = _state.update { it.copy(sharingMany = null) }
+
+    // --- Sélection multiple (lot B) ---
+
+    /** @param first élément coché d'emblée (action « Sélectionner ») ; null depuis la barre du haut. */
+    fun startSelection(first: RemoteEntry? = null) {
+        _state.update {
+            it.copy(selecting = true, selected = setOfNotNull(first?.path), focusRequest = if (first == null) FocusRequest.Title else it.focusRequest)
+        }
+        if (first != null) announcer.announce(text(R.string.selection_started_with, io.github.thomaszimmer13.xfiles.a11y.FileDescriptions.selectedCount(1)))
+    }
+
+    fun endSelection(moveFocusToTitle: Boolean) {
+        if (!_state.value.selecting) return
+        _state.update { it.copy(selecting = false, selected = emptySet(), focusRequest = if (moveFocusToTitle) FocusRequest.Title else it.focusRequest) }
+        announcer.announce(text(R.string.selection_ended))
+    }
+
+    fun toggleSelection(entry: RemoteEntry) {
+        _state.update { it.copy(selected = if (entry.path in it.selected) it.selected - entry.path else it.selected + entry.path) }
+        announceCount()
+    }
+
+    fun toggleSelectAll() {
+        _state.update {
+            val all = it.entries.mapTo(HashSet()) { e -> e.path }
+            it.copy(selected = if (it.selected.containsAll(all)) emptySet() else all)
+        }
+        announceCount()
+    }
+
+    private fun announceCount() =
+        announcer.announce(io.github.thomaszimmer13.xfiles.a11y.FileDescriptions.selectedCount(_state.value.selected.size).replaceFirstChar { it.uppercase() } + ".")
+
+    fun selectedEntries(): List<RemoteEntry> = _state.value.let { s -> s.entries.filter { it.path in s.selected } }
+
+    /** Télécharge toute la sélection dans Téléchargements, en une seule opération annulable. */
+    fun downloadSelection() {
+        val server = _state.value.server ?: return
+        val targets = selectedEntries()
+        if (targets.isEmpty()) return
+        _state.update { it.copy(selecting = false, selected = emptySet()) }
+        val downloads = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+        val res = getApplication<Application>().resources
+        transfer(res.getQuantityString(R.plurals.remote_downloading_many, targets.size, targets.size)) { onProgress ->
+            sessions.use(server) { c ->
+                for (entry in targets) {
+                    val dest = unique(File(downloads, entry.name))
+                    if (!RemoteClient.inside(downloads, dest) || dest == downloads) throw RemoteException(RemoteException.Reason.PROTOCOL, entry.name)
+                    fetch(c, entry, dest, onProgress)
+                }
+            }
+            res.getQuantityString(R.plurals.remote_downloaded_many, targets.size, targets.size)
+        }
+    }
+
+    /** Partage les fichiers cochés (copiés d'abord dans le cache) ; les dossiers ne se partagent pas. */
+    fun shareSelection() {
+        val server = _state.value.server ?: return
+        val targets = selectedEntries()
+        if (targets.isEmpty()) return
+        if (targets.any { it.isDirectory }) return announcer.announce(text(R.string.selection_share_folders))
+        val files = targets.map { cacheFile(server, it) ?: return announcer.announce(text(R.string.remote_error_protocol)) }
+        val res = getApplication<Application>().resources
+        transfer(res.getQuantityString(R.plurals.remote_preparing_many, targets.size, targets.size)) { onProgress ->
+            sessions.use(server) { c ->
+                targets.zip(files).forEach { (entry, file) -> if (!upToDate(file, entry)) fetchToCache(c, entry, file, onProgress) }
+            }
+            _state.update { it.copy(selecting = false, selected = emptySet(), sharingMany = files) }
+            null
+        }
+    }
+
+    /** Supprime du serveur tous les éléments cochés ; bilan en une phrase, focus sur le voisin. */
+    fun deleteSelection() {
+        val server = _state.value.server ?: return
+        val targets = selectedEntries()
+        if (targets.isEmpty()) return
+        viewModelScope.launch {
+            val before = _state.value.entries.map { it.path }
+            val done = mutableSetOf<String>()
+            for (entry in targets) {
+                try {
+                    sessions.use(server) { c -> c.delete(entry.path, entry.isDirectory) }
+                    done += entry.path
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    // Compté dans le bilan ; on continue avec les autres.
+                }
+            }
+            reload()
+            _state.update {
+                it.copy(selecting = false, selected = emptySet(), focusRequest = io.github.thomaszimmer13.xfiles.ui.explorer.focusAfterRemoval(before, done))
+            }
+            val failed = targets.size - done.size
+            if (failed == 0) container.feedback.success() else container.feedback.failure()
+            val res = getApplication<Application>().resources
+            announcer.announce(
+                buildList {
+                    if (done.isNotEmpty()) add(res.getQuantityString(R.plurals.remote_deleted_many, done.size, done.size))
+                    if (failed > 0) add(res.getQuantityString(R.plurals.op_failures, failed, failed))
+                }.joinToString(" "),
+            )
+        }
+    }
 
     /** Chemin lisible d'un élément : « Mon NAS : /Documents/rapport.pdf ». */
     fun displayPath(entry: RemoteEntry): String = "${_state.value.server?.name.orEmpty()} : ${entry.path}"

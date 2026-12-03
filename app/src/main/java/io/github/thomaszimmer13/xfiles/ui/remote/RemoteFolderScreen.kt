@@ -45,6 +45,10 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.foundation.background
+import io.github.thomaszimmer13.xfiles.ui.components.ToolButton
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -153,6 +157,21 @@ fun RemoteFolderScreen(
             launcher.share(it.path, it.name)
         }
     }
+    LaunchedEffect(state.openingWith) {
+        state.openingWith?.let {
+            viewModel.consumeOpeningWith()
+            launcher.openWith(it.path, it.name)
+        }
+    }
+    LaunchedEffect(state.sharingMany) {
+        state.sharingMany?.let { files ->
+            viewModel.consumeSharingMany()
+            launcher.shareMany(files.map { it.path to it.name })
+        }
+    }
+    var confirmDeleteSelection by remember { mutableStateOf(false) }
+    // Retour arrière en mode sélection : on quitte seulement la sélection.
+    androidx.activity.compose.BackHandler(enabled = state.selecting) { viewModel.endSelection(moveFocusToTitle = false) }
 
     val server = state.server
     val folderName = if (path == "/") server?.name.orEmpty() else RemoteClient.nameOf(path)
@@ -163,7 +182,15 @@ fun RemoteFolderScreen(
         else -> stringResource(R.string.remote_title, folderName, server.name, state.entries.size)
     }
     Column(Modifier.fillMaxSize()) {
-        XFilesTopBar(
+        if (state.selecting) {
+            io.github.thomaszimmer13.xfiles.ui.files.SelectionHeader(
+                count = state.selected.size,
+                total = state.entries.size,
+                onEnd = { viewModel.endSelection(moveFocusToTitle = true) },
+                onToggleAll = viewModel::toggleSelectAll,
+                titleFocus = titleFocus,
+            )
+        } else XFilesTopBar(
             title = folderName,
             spokenTitle = spokenTitle,
             onBack = onBack,
@@ -172,6 +199,11 @@ fun RemoteFolderScreen(
                 if (server != null && server.protocol == io.github.thomaszimmer13.xfiles.data.remote.Protocol.VAULT && !state.locked) {
                     IconButton(onClick = viewModel::lockVault) {
                         Icon(painterResource(R.drawable.ic_lock), contentDescription = stringResource(R.string.vault_lock))
+                    }
+                }
+                if (server != null && !state.locked && state.entries.isNotEmpty()) {
+                    IconButton(onClick = { viewModel.startSelection() }) {
+                        Icon(painterResource(R.drawable.ic_select), contentDescription = stringResource(R.string.action_select))
                     }
                 }
                 if (server != null && !state.locked) {
@@ -222,6 +254,9 @@ fun RemoteFolderScreen(
                 itemFocus = itemFocus,
                 focusedPath = focusedPath,
                 modifier = Modifier.weight(1f),
+                selecting = state.selecting,
+                selected = state.selected,
+                onToggle = viewModel::toggleSelection,
             ) { entry ->
                         EntryActions(
                             open = { if (entry.isDirectory) onOpen(Routes.remote(serverId, entry.path)) else viewModel.open(entry) },
@@ -231,9 +266,33 @@ fun RemoteFolderScreen(
                             details = { details = entry },
                             copyPath = { copyPath(entry) },
                             delete = { deleting = entry },
+                            openWith = if (entry.isDirectory) null else ({ viewModel.openWith(entry) }),
+                            select = { viewModel.startSelection(entry) },
                         )
             }
         }
+        if (state.selecting) {
+            val enabled = state.selected.isNotEmpty()
+            Column {
+                HorizontalDivider()
+                Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                    ToolButton(R.drawable.ic_paste, stringResource(R.string.remote_download_short), enabled, viewModel::downloadSelection)
+                    ToolButton(R.drawable.ic_share, stringResource(R.string.action_share), enabled, viewModel::shareSelection)
+                    ToolButton(R.drawable.ic_delete, stringResource(R.string.remote_delete), enabled) { confirmDeleteSelection = true }
+                }
+            }
+        }
+    }
+
+    if (confirmDeleteSelection && state.selected.isNotEmpty()) {
+        val count = state.selected.size
+        AlertDialog(
+            onDismissRequest = { confirmDeleteSelection = false },
+            title = { Text(stringResource(R.string.remote_delete_title), modifier = Modifier.semantics { heading() }) },
+            text = { Text(androidx.compose.ui.res.pluralStringResource(R.plurals.remote_delete_many_message, count, count)) },
+            confirmButton = { TextButton(onClick = { confirmDeleteSelection = false; viewModel.deleteSelection() }) { Text(stringResource(R.string.remote_delete)) } },
+            dismissButton = { TextButton(onClick = { confirmDeleteSelection = false }) { Text(stringResource(R.string.action_cancel)) } },
+        )
     }
 
     if (newFolder) {
@@ -330,16 +389,26 @@ internal fun RemoteEntryList(
     itemFocus: FocusRequester,
     focusedPath: String?,
     modifier: Modifier = Modifier,
+    selecting: Boolean = false,
+    selected: Set<String> = emptySet(),
+    onToggle: (RemoteEntry) -> Unit = {},
     actionsFor: (RemoteEntry) -> EntryActions,
 ) {
     LazyColumn(modifier, state = listState) {
         items(entries, key = { it.path }) { entry ->
-            EntryRow(entry = entry, focusRequester = if (entry.path == focusedPath) itemFocus else null, actions = actionsFor(entry))
+            EntryRow(
+                entry = entry,
+                focusRequester = if (entry.path == focusedPath) itemFocus else null,
+                actions = actionsFor(entry),
+                selecting = selecting,
+                selected = entry.path in selected,
+                onToggle = { onToggle(entry) },
+            )
         }
     }
 }
 
-/** Actions d'une ligne ; [share] est null pour un dossier. */
+/** Actions d'une ligne ; [share] et [openWith] sont null pour un dossier. */
 internal class EntryActions(
     val open: () -> Unit,
     val download: () -> Unit,
@@ -348,10 +417,18 @@ internal class EntryActions(
     val details: () -> Unit,
     val copyPath: () -> Unit,
     val delete: () -> Unit,
+    val openWith: (() -> Unit)? = null,
+    /** Entre en mode sélection en cochant cet élément. */
+    val select: (() -> Unit)? = null,
 )
 
+/**
+ * Une ligne = un seul élément TalkBack : nom, type, taille, date (si le serveur les donne).
+ * Actions : Télécharger, Ouvrir avec, Partager, Renommer, Détails, Copier le chemin, Sélectionner, et en
+ * dernier Supprimer du serveur. En mode sélection, la ligne devient une case à cocher.
+ */
 @Composable
-private fun EntryRow(entry: RemoteEntry, focusRequester: FocusRequester?, actions: EntryActions) {
+private fun EntryRow(entry: RemoteEntry, focusRequester: FocusRequester?, actions: EntryActions, selecting: Boolean, selected: Boolean, onToggle: () -> Unit) {
     val item = entry.asItem()
     val spoken = FileDescriptions.spoken(item)
     val openLabel = stringResource(R.string.action_open)
@@ -361,6 +438,9 @@ private fun EntryRow(entry: RemoteEntry, focusRequester: FocusRequester?, action
     val detailsLabel = stringResource(R.string.action_details)
     val copyPathLabel = stringResource(R.string.action_copy_path)
     val deleteLabel = stringResource(R.string.remote_delete)
+    val openWithLabel = stringResource(R.string.action_open_with)
+    val selectLabel = stringResource(R.string.action_select)
+    val checkLabel = stringResource(if (selected) R.string.toggle_unselect else R.string.toggle_select)
     Column {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -368,22 +448,36 @@ private fun EntryRow(entry: RemoteEntry, focusRequester: FocusRequester?, action
                 .fillMaxWidth()
                 .heightIn(min = 56.dp)
                 .then(if (focusRequester != null) Modifier.focusRequester(focusRequester).focusable() else Modifier)
-                .clickable(onClick = actions.open)
+                .then(if (selecting && selected) Modifier.background(MaterialTheme.colorScheme.secondaryContainer) else Modifier)
+                .clickable(onClick = if (selecting) onToggle else actions.open)
                 .clearAndSetSemantics {
                     contentDescription = spoken
+                    if (selecting) {
+                        role = androidx.compose.ui.semantics.Role.Checkbox
+                        toggleableState = androidx.compose.ui.state.ToggleableState(selected)
+                        onClick(label = checkLabel) { onToggle(); true }
+                        return@clearAndSetSemantics
+                    }
                     onClick(label = openLabel) { actions.open(); true }
                     customActions = buildList {
                         add(CustomAccessibilityAction(downloadLabel) { actions.download(); true })
+                        actions.openWith?.let { openWith -> add(CustomAccessibilityAction(openWithLabel) { openWith(); true }) }
                         actions.share?.let { share -> add(CustomAccessibilityAction(shareLabel) { share(); true }) }
                         add(CustomAccessibilityAction(renameLabel) { actions.rename(); true })
                         add(CustomAccessibilityAction(detailsLabel) { actions.details(); true })
                         add(CustomAccessibilityAction(copyPathLabel) { actions.copyPath(); true })
+                        actions.select?.let { select -> add(CustomAccessibilityAction(selectLabel) { select(); true }) }
                         add(CustomAccessibilityAction(deleteLabel) { actions.delete(); true })
                     }
                 }
                 .padding(horizontal = 16.dp, vertical = 8.dp),
         ) {
-            Icon(painterResource(if (entry.isDirectory) R.drawable.ic_tab_explorer else itemIcon(entry.name, false)), contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+            if (selecting) {
+                // Décoratif : l'état est porté par la ligne (case à cocher pour TalkBack).
+                androidx.compose.material3.Checkbox(checked = selected, onCheckedChange = null)
+            } else {
+                Icon(painterResource(if (entry.isDirectory) R.drawable.ic_tab_explorer else itemIcon(entry.name, false)), contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+            }
             Spacer(Modifier.width(16.dp))
             Column {
                 Text(entry.name, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)

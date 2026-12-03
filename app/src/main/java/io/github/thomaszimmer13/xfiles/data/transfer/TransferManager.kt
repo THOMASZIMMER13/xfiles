@@ -154,6 +154,37 @@ class TransferManager(
         }
     }
 
+    /**
+     * Extrait plusieurs éléments [prefixes] de [archivePath] dans [targetDir], en une seule opération
+     * (lot C) : même contrôle d'espace et de taille démesurée que [extract], sur le total.
+     */
+    fun extractMany(archivePath: String, prefixes: List<String>, targetDir: String, folder: String, password: String? = null): Boolean {
+        if (prefixes.isEmpty()) return true
+        if (prefixes.size == 1) return extract(archivePath, prefixes.single(), targetDir, folder, password)
+        val subject = subjectFor(prefixes.size, prefixes.first().substringAfterLast('/'))
+        fun declared(): Long {
+            val entries = Archives.list(archivePath, password)
+            return prefixes.sumOf { Archives.uncompressedSize(entries, it) }
+        }
+        return launchJob(TransferKind.EXTRACT, subject, folder, total = { declared() }) { tracker ->
+            val total = runCatching { declared() }.getOrDefault(0L)
+            val archiveSize = File(archivePath).length()
+            val plan = io.github.thomaszimmer13.xfiles.data.archive.ExtractGuard.plan(total, archiveSize, File(targetDir).usableSpace)
+            if (plan.noSpace) throw FileOperationException(FileOperationException.Reason.NO_SPACE, targetDir)
+            if (plan.suspicious && !askLarge(LargePrompt(subject, total, archiveSize))) {
+                return@launchJob TransferOutcome(app.getString(R.string.operation_cancelled), "", null)
+            }
+            // Un seul garde-fou pour tout : le plafond porte sur le total extrait.
+            val guard = io.github.thomaszimmer13.xfiles.data.archive.ExtractGuard(File(targetDir), tracker, plan.maxBytes)
+            var first: String? = null
+            for (prefix in prefixes) {
+                val created = Archives.extract(archivePath, prefix, File(targetDir), guard, password)
+                if (first == null) first = created
+            }
+            TransferOutcome(app.resources.getQuantityString(R.plurals.extracted_many, prefixes.size, prefixes.size, folder), targetDir, first)
+        }
+    }
+
     /** Crée une archive au format [format] avec [sources] dans [targetDir] ; [name] sans extension, ou nom automatique. */
     fun compress(
         sources: List<String>,

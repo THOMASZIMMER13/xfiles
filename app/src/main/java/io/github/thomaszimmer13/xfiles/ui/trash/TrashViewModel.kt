@@ -32,6 +32,9 @@ data class TrashUiState(
     val items: List<TrashItem> = emptyList(),
     val loading: Boolean = true,
     val focusRequest: FocusRequest? = null,
+    /** Mode sélection (lot B) : un appui double coche ou décoche ; clés = [TrashItem.key]. */
+    val selecting: Boolean = false,
+    val selected: Set<String> = emptySet(),
 )
 
 class TrashViewModel(application: Application) : AndroidViewModel(application) {
@@ -65,7 +68,8 @@ class TrashViewModel(application: Application) : AndroidViewModel(application) {
                 TrashItem(entry, Breadcrumbs.of(parent, roots).map { it.name })
             }
         }
-        _state.update { it.copy(items = items, loading = false) }
+        val present = items.mapTo(HashSet()) { it.key }
+        _state.update { it.copy(items = items, loading = false, selected = it.selected intersect present) }
     }
 
     fun consumeFocusRequest() {
@@ -103,6 +107,77 @@ class TrashViewModel(application: Application) : AndroidViewModel(application) {
             refresh()
             _state.update { it.copy(focusRequest = FocusRequest.Title) }
             announcer.announce(message)
+        }
+    }
+
+    // --- Sélection multiple (lot B) ---
+
+    /** @param first élément coché d'emblée (action « Sélectionner ») ; null depuis la barre du haut. */
+    fun startSelection(first: TrashItem? = null) {
+        _state.update { it.copy(selecting = true, selected = setOfNotNull(first?.key), focusRequest = if (first == null) FocusRequest.Title else it.focusRequest) }
+        if (first != null) {
+            announcer.announce(getApplication<Application>().getString(R.string.selection_started_with, io.github.thomaszimmer13.xfiles.a11y.FileDescriptions.selectedCount(1)))
+        }
+    }
+
+    fun endSelection(moveFocusToTitle: Boolean) {
+        if (!_state.value.selecting) return
+        _state.update { it.copy(selecting = false, selected = emptySet(), focusRequest = if (moveFocusToTitle) FocusRequest.Title else it.focusRequest) }
+        announcer.announce(getApplication<Application>().getString(R.string.selection_ended))
+    }
+
+    fun toggleSelection(item: TrashItem) {
+        _state.update { it.copy(selected = if (item.key in it.selected) it.selected - item.key else it.selected + item.key) }
+        announceCount()
+    }
+
+    fun toggleSelectAll() {
+        _state.update {
+            val all = it.items.mapTo(HashSet()) { i -> i.key }
+            it.copy(selected = if (it.selected.containsAll(all)) emptySet() else all)
+        }
+        announceCount()
+    }
+
+    private fun announceCount() = announcer.announce(
+        io.github.thomaszimmer13.xfiles.a11y.FileDescriptions.selectedCount(_state.value.selected.size).replaceFirstChar { it.uppercase() } + ".",
+    )
+
+    fun restoreSelection() = runOnSelection(R.plurals.restored_many) { trash.restore(it.entry) }
+
+    fun deleteSelectionForever() = runOnSelection(R.plurals.deleted_forever_many) { trash.deleteForever(it.entry) }
+
+    /** Applique [operation] à chaque élément coché, puis un seul bilan et le focus sur le voisin. */
+    private fun runOnSelection(doneMessage: Int, operation: (TrashItem) -> Unit) {
+        val targets = _state.value.let { s -> s.items.filter { it.key in s.selected } }
+        if (targets.isEmpty()) return
+        viewModelScope.launch {
+            val before = _state.value.items.map { it.key }
+            val done = mutableSetOf<String>()
+            withContext(Dispatchers.IO) {
+                for (item in targets) {
+                    try {
+                        operation(item)
+                        done += item.key
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        // Compté dans le bilan ; on continue avec les autres.
+                    }
+                }
+            }
+            refresh()
+            _state.update {
+                it.copy(selecting = false, selected = emptySet(), focusRequest = io.github.thomaszimmer13.xfiles.ui.explorer.focusAfterRemoval(before, done))
+            }
+            val failed = targets.size - done.size
+            val res = getApplication<Application>().resources
+            announcer.announce(
+                buildList {
+                    if (done.isNotEmpty()) add(res.getQuantityString(doneMessage, done.size, done.size))
+                    if (failed > 0) add(res.getQuantityString(R.plurals.op_failures, failed, failed))
+                }.joinToString(" "),
+            )
         }
     }
 

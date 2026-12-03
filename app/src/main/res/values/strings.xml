@@ -151,6 +151,12 @@
     <!-- %1$s : nom d'origine, %2$s : dossier, %3$s : nouveau nom (le nom d'origine était déjà pris) -->
     <string name="restored_renamed">%1$s restauré dans %2$s sous le nom %3$s.</string>
     <string name="deleted_forever">%1$s supprimé définitivement.</string>
+    <!-- Lot B : sélection multiple dans la corbeille -->
+    <plurals name="restored_many">
+        <item quantity="one">%1$d élément restauré à son emplacement d\'origine.</item>
+        <item quantity="many">%1$d éléments restaurés à leur emplacement d\'origine.</item>
+        <item quantity="other">%1$d éléments restaurés à leur emplacement d\'origine.</item>
+    </plurals>
     <string name="trash_emptied">Corbeille vidée.</string>
     <string name="trash_empty_failed">Certains éléments n\'ont pas pu être supprimés.</string>
     <string name="confirm_delete_title">Supprimer définitivement ?</string>
@@ -302,6 +308,12 @@
     <string name="action_extract_here">Extraire ici</string>
     <!-- Listes mêlant plusieurs dossiers (Récents, Recherche, Favoris, Catégories) : extraction à côté de l'archive -->
     <string name="action_extract_beside">Extraire dans son dossier</string>
+    <!-- Lot C : sélection dans une archive. %1$d : nombre, %2$s : dossier de destination -->
+    <plurals name="extracted_many">
+        <item quantity="one">%1$d élément extrait dans %2$s.</item>
+        <item quantity="many">%1$d éléments extraits dans %2$s.</item>
+        <item quantity="other">%1$d éléments extraits dans %2$s.</item>
+    </plurals>
     <string name="batch_rename_same_folder">Le renommage par lot se fait dans un seul dossier. Cochez des éléments d\'un même dossier.</string>
     <string name="action_extract_all">Tout extraire</string>
     <string name="action_compress">Compresser</string>
@@ -913,6 +925,33 @@
     <string name="remote_opening">Ouverture de %1$s</string>
     <string name="remote_downloading">Téléchargement de %1$s</string>
     <string name="remote_downloaded">%1$s téléchargé dans Téléchargements.</string>
+    <!-- Lot B : sélection multiple dans un dossier distant -->
+    <plurals name="remote_downloading_many">
+        <item quantity="one">Téléchargement de %1$d élément</item>
+        <item quantity="many">Téléchargement de %1$d éléments</item>
+        <item quantity="other">Téléchargement de %1$d éléments</item>
+    </plurals>
+    <plurals name="remote_downloaded_many">
+        <item quantity="one">%1$d élément téléchargé dans Téléchargements.</item>
+        <item quantity="many">%1$d éléments téléchargés dans Téléchargements.</item>
+        <item quantity="other">%1$d éléments téléchargés dans Téléchargements.</item>
+    </plurals>
+    <plurals name="remote_preparing_many">
+        <item quantity="one">Préparation de %1$d fichier à partager</item>
+        <item quantity="many">Préparation de %1$d fichiers à partager</item>
+        <item quantity="other">Préparation de %1$d fichiers à partager</item>
+    </plurals>
+    <plurals name="remote_deleted_many">
+        <item quantity="one">%1$d élément supprimé du serveur.</item>
+        <item quantity="many">%1$d éléments supprimés du serveur.</item>
+        <item quantity="other">%1$d éléments supprimés du serveur.</item>
+    </plurals>
+    <plurals name="remote_delete_many_message">
+        <item quantity="one">%1$d élément sera supprimé définitivement du serveur (pas de corbeille).</item>
+        <item quantity="many">%1$d éléments seront supprimés définitivement du serveur (pas de corbeille).</item>
+        <item quantity="other">%1$d éléments seront supprimés définitivement du serveur (pas de corbeille).</item>
+    </plurals>
+    <string name="remote_download_short">Télécharger</string>
     <string name="remote_uploading">Envoi de %1$s</string>
     <plurals name="remote_uploading_many">
         <item quantity="one">Envoi de %1$d élément</item>

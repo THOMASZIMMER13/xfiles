@@ -357,6 +357,9 @@ private fun FavoriteRow(
     }
     val openLabel = stringResource(R.string.action_open)
     val removeLabel = stringResource(R.string.action_remove_favorite)
+    val newTabLabel = stringResource(R.string.action_open_new_tab)
+    // Onglets activés : comme pour un dossier de l'Explorer (lot C).
+    val openInNewTab = LocalPaneActions.current.openInNewTab
 
     RootRow(
         icon = R.drawable.ic_favorite,
@@ -367,7 +370,10 @@ private fun FavoriteRow(
         semantics = {
             contentDescription = spoken
             if (favorite.exists) onClick(label = openLabel) { onOpen(favorite.path); true }
-            customActions = listOf(CustomAccessibilityAction(removeLabel) { onRemove(favorite); true })
+            customActions = buildList {
+                if (favorite.exists && openInNewTab != null) add(CustomAccessibilityAction(newTabLabel) { openInNewTab(favorite.path); true })
+                add(CustomAccessibilityAction(removeLabel) { onRemove(favorite); true })
+            }
         },
     )
 }

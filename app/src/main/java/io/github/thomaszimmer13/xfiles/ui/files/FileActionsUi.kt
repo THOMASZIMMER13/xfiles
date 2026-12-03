@@ -168,17 +168,22 @@ fun rememberFileRowContext(
 @Composable
 fun SelectionTopBar(actions: FileActions, total: Int, titleFocus: FocusRequester?) {
     val state by actions.state.collectAsStateWithLifecycle()
-    val count = state.selected.size
+    SelectionHeader(state.selected.size, total, { actions.endSelection(moveFocusToTitle = true) }, actions::toggleSelectAll, titleFocus)
+}
+
+/** Barre du haut en mode sélection, sans état : pour les listes qui ne passent pas par [FileActions] (corbeille, serveurs). */
+@Composable
+fun SelectionHeader(count: Int, total: Int, onEnd: () -> Unit, onToggleAll: () -> Unit, titleFocus: FocusRequester?) {
     val allSelected = total > 0 && count >= total
     XFilesTopBar(
         title = FileDescriptions.selectedCount(count).replaceFirstChar { it.uppercase() },
         spokenTitle = stringResource(R.string.selection_spoken, FileDescriptions.selectedCount(count), FileDescriptions.itemCount(total)),
-        onBack = { actions.endSelection(moveFocusToTitle = true) },
+        onBack = onEnd,
         backIcon = R.drawable.ic_close,
         backLabel = stringResource(R.string.action_end_selection),
         titleFocus = titleFocus,
         actions = {
-            IconButton(onClick = actions::toggleSelectAll) {
+            IconButton(onClick = onToggleAll) {
                 Icon(
                     painterResource(R.drawable.ic_select_all),
                     contentDescription = stringResource(if (allSelected) R.string.action_unselect_all else R.string.action_select_all),

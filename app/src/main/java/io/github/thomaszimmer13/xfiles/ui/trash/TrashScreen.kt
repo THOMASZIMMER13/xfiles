@@ -60,6 +60,10 @@ import io.github.thomaszimmer13.xfiles.ui.components.ConfirmDialog
 import io.github.thomaszimmer13.xfiles.ui.components.FocusOnceEffect
 import io.github.thomaszimmer13.xfiles.ui.components.StatusMessage
 import io.github.thomaszimmer13.xfiles.ui.components.XFilesTopBar
+import io.github.thomaszimmer13.xfiles.ui.components.ToolButton
+import androidx.compose.foundation.background
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.toggleableState
 import io.github.thomaszimmer13.xfiles.ui.explorer.FocusRequest
 
 /**
@@ -67,8 +71,10 @@ import io.github.thomaszimmer13.xfiles.ui.explorer.FocusRequest
  * Ordre de balayage : Retour → titre (« Corbeille, 3 éléments ») → Vider la corbeille
  * → rappel des 30 jours → éléments → message d'état.
  *
- * Chaque élément : appui double = choisir une action ; actions personnalisées « Restaurer »
- * et « Supprimer définitivement » (avec confirmation).
+ * Chaque élément : appui double = choisir une action ; actions personnalisées « Restaurer »,
+ * « Sélectionner » et « Supprimer définitivement » (avec confirmation).
+ * En mode sélection (lot B), les lignes deviennent des cases à cocher ; en bas, Restaurer et
+ * Supprimer définitivement agissent sur toute la sélection.
  */
 @Composable
 fun TrashScreen(onBack: () -> Unit, viewModel: TrashViewModel = viewModel()) {
@@ -81,6 +87,9 @@ fun TrashScreen(onBack: () -> Unit, viewModel: TrashViewModel = viewModel()) {
     var actionsFor by rememberSaveable { mutableStateOf<String?>(null) }
     var confirmDeleteFor by rememberSaveable { mutableStateOf<String?>(null) }
     var confirmEmpty by rememberSaveable { mutableStateOf(false) }
+    var confirmDeleteSelection by rememberSaveable { mutableStateOf(false) }
+    // Retour arrière en mode sélection : on quitte seulement la sélection.
+    androidx.activity.compose.BackHandler(enabled = state.selecting) { viewModel.endSelection(moveFocusToTitle = false) }
 
     val title = stringResource(R.string.trash_title)
     val spokenTitle = if (state.loading) title else "$title, ${FileDescriptions.itemCount(state.items.size)}"
@@ -113,12 +122,25 @@ fun TrashScreen(onBack: () -> Unit, viewModel: TrashViewModel = viewModel()) {
     }
 
     Column(Modifier.fillMaxSize()) {
-        XFilesTopBar(
+        if (state.selecting) {
+            io.github.thomaszimmer13.xfiles.ui.files.SelectionHeader(
+                count = state.selected.size,
+                total = state.items.size,
+                onEnd = { viewModel.endSelection(moveFocusToTitle = true) },
+                onToggleAll = viewModel::toggleSelectAll,
+                titleFocus = titleFocus,
+            )
+        } else XFilesTopBar(
             title = title,
             spokenTitle = spokenTitle,
             onBack = onBack,
             titleFocus = titleFocus,
             actions = {
+                if (state.items.isNotEmpty()) {
+                    IconButton(onClick = { viewModel.startSelection() }) {
+                        Icon(painterResource(R.drawable.ic_select), contentDescription = stringResource(R.string.action_select))
+                    }
+                }
                 IconButton(onClick = { confirmEmpty = true }, enabled = state.items.isNotEmpty()) {
                     Icon(painterResource(R.drawable.ic_delete), contentDescription = stringResource(R.string.action_empty_trash))
                 }
@@ -147,12 +169,40 @@ fun TrashScreen(onBack: () -> Unit, viewModel: TrashViewModel = viewModel()) {
                             onChoose = { actionsFor = item.key },
                             onRestore = { viewModel.restore(item) },
                             onDelete = { confirmDeleteFor = item.key },
+                            onSelect = { viewModel.startSelection(item) },
+                            selecting = state.selecting,
+                            selected = item.key in state.selected,
+                            onToggle = { viewModel.toggleSelection(item) },
                         )
                     }
                 }
             }
         }
+        if (state.selecting) {
+            val enabled = state.selected.isNotEmpty()
+            Column {
+                HorizontalDivider()
+                Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                    ToolButton(R.drawable.ic_unarchive, stringResource(R.string.action_restore), enabled, viewModel::restoreSelection)
+                    ToolButton(R.drawable.ic_delete, stringResource(R.string.action_delete_forever), enabled) { confirmDeleteSelection = true }
+                }
+            }
+        }
         StatusMessage(announcement)
+    }
+
+    if (confirmDeleteSelection && state.selected.isNotEmpty()) {
+        val count = state.selected.size
+        ConfirmDialog(
+            title = stringResource(R.string.confirm_delete_title),
+            message = pluralStringResource(R.plurals.confirm_delete_many, count, count),
+            confirmLabel = stringResource(R.string.action_delete),
+            onConfirm = {
+                confirmDeleteSelection = false
+                viewModel.deleteSelectionForever()
+            },
+            onDismiss = { confirmDeleteSelection = false },
+        )
     }
 
     val chosen = actionsFor?.let { key -> state.items.firstOrNull { it.key == key } }
@@ -212,6 +262,10 @@ internal fun TrashRow(
     onChoose: () -> Unit,
     onRestore: () -> Unit,
     onDelete: () -> Unit,
+    onSelect: (() -> Unit)? = null,
+    selecting: Boolean = false,
+    selected: Boolean = false,
+    onToggle: () -> Unit = {},
 ) {
     val entry = item.entry
     val size = if (entry.isDirectory) entry.childCount?.let(FileDescriptions::itemCount) else SizeFormatter.spoken(entry.sizeBytes)
@@ -236,6 +290,8 @@ internal fun TrashRow(
     val chooseLabel = stringResource(R.string.action_choose)
     val restoreLabel = stringResource(R.string.action_restore)
     val deleteLabel = stringResource(R.string.action_delete_forever)
+    val selectLabel = stringResource(R.string.action_select)
+    val checkLabel = stringResource(if (selected) R.string.toggle_unselect else R.string.toggle_select)
 
     Column {
         Row(
@@ -244,22 +300,36 @@ internal fun TrashRow(
                 .fillMaxWidth()
                 .heightIn(min = 56.dp)
                 .then(if (focusRequester != null) Modifier.focusRequester(focusRequester).focusable() else Modifier)
+                .then(if (selecting && selected) Modifier.background(MaterialTheme.colorScheme.secondaryContainer) else Modifier)
                 .clearAndSetSemantics {
                     contentDescription = spoken
+                    if (selecting) {
+                        role = androidx.compose.ui.semantics.Role.Checkbox
+                        toggleableState = androidx.compose.ui.state.ToggleableState(selected)
+                        onClick(label = checkLabel) { onToggle(); true }
+                        return@clearAndSetSemantics
+                    }
                     onClick(label = chooseLabel) { onChoose(); true }
-                    customActions = listOf(
-                        CustomAccessibilityAction(restoreLabel) { onRestore(); true },
-                        CustomAccessibilityAction(deleteLabel) { onDelete(); true },
-                    )
+                    // Comme ailleurs, l'action destructrice en dernier.
+                    customActions = buildList {
+                        add(CustomAccessibilityAction(restoreLabel) { onRestore(); true })
+                        onSelect?.let { select -> add(CustomAccessibilityAction(selectLabel) { select(); true }) }
+                        add(CustomAccessibilityAction(deleteLabel) { onDelete(); true })
+                    }
                 }
-                .clickable(onClick = onChoose)
+                .clickable(onClick = if (selecting) onToggle else onChoose)
                 .padding(horizontal = 16.dp, vertical = 8.dp),
         ) {
-            Icon(
-                painter = painterResource(if (entry.isDirectory) R.drawable.ic_tab_explorer else R.drawable.ic_file),
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-            )
+            if (selecting) {
+                // Décoratif : l'état est porté par la ligne (case à cocher pour TalkBack).
+                androidx.compose.material3.Checkbox(checked = selected, onCheckedChange = null)
+            } else {
+                Icon(
+                    painter = painterResource(if (entry.isDirectory) R.drawable.ic_tab_explorer else R.drawable.ic_file),
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                )
+            }
             Spacer(Modifier.width(16.dp))
             Column {
                 Text(entry.name, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)

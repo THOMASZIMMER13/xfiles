@@ -27,6 +27,9 @@ class RemoteSessions(
 
     private val slots = ConcurrentHashMap<String, Slot>()
 
+    /** Tests : remplace la connexion réelle par un client factice. */
+    internal var connector: ((RemoteServer) -> RemoteClient)? = null
+
     init {
         // Android fournit une version réduite de Bouncy Castle sous le même nom : on la remplace
         // par la complète (chiffrements modernes des serveurs SSH).
@@ -73,7 +76,7 @@ class RemoteSessions(
         val current = slot.client
         if (current != null && same(slot.key, server) && current.isAlive) return current
         drop(slot)
-        return RemoteClient.connect(server, rclone, vaultKey, shizuku).also {
+        return (connector?.invoke(server) ?: RemoteClient.connect(server, rclone, vaultKey, shizuku)).also {
             slot.client = it
             slot.key = server
         }
