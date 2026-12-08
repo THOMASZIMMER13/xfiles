@@ -273,7 +273,15 @@ class FileListActionsTest {
         compose.setContent { RecentsScreen(onOpen = {}, onReveal = {}, focusPath = null, viewModel = viewModel) }
         waitFor("a.txt")
         viewModel.actions.rename(fileItemOf(File(a)), "nouveau.txt")
-        waitFor("nouveau.txt")
+        try {
+            waitFor("nouveau.txt")
+        } catch (e: Throwable) {
+            throw AssertionError(
+                "fichiers=${dir.list()?.toList()} recents=${runBlocking { prefs.recentFiles.first() }.map { it.path }} " +
+                    "etat=${viewModel.state.value.opened.map { it.item.path }} annonce=${viewModel.announcer.message.value}",
+                e,
+            )
+        }
         val renamed = File(dir, "nouveau.txt").path
         assertTrue(renamed in runBlocking { prefs.favoriteFolders.first() })
         assertTrue(runBlocking { prefs.recentFiles.first() }.any { it.path == renamed })

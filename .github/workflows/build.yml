@@ -17,6 +17,7 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     outputs:
       version: ${{ steps.version.outputs.name }}
       signed: ${{ steps.keystore.outputs.available }}
@@ -148,6 +149,7 @@ jobs:
     needs: build
     if: startsWith(github.ref, 'refs/tags/v') && needs.build.outputs.signed == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     permissions:
       contents: write
     steps:

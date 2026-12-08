@@ -1,3 +1,4 @@
+import java.time.Duration
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
@@ -149,6 +150,17 @@ val buildLibarchiveHost = tasks.register<Exec>("buildLibarchiveHost") {
 }
 tasks.withType<Test>().configureEach {
     dependsOn(buildLibarchiveHost)
+    // Un test bloqué ne doit pas geler la CI des heures : la tâche échoue au bout de 25 minutes
+    // (la suite complète en prend 5). Les tests lancés sont listés pour retrouver celui qui bloque.
+    timeout.set(Duration.ofMinutes(25))
+    // Une JVM par classe de test : les préférences (DataStore) et l'état statique de Robolectric ne
+    // passent plus d'une classe à l'autre ; c'était la cause des échecs aléatoires en CI.
+    forkEvery = 1
+    maxParallelForks = 2
+    testLogging {
+        events("started", "failed", "skipped")
+        exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.SHORT
+    }
     systemProperty("xfiles.libarchive", layout.buildDirectory.file("libarchive/host-out/host/libxfarchive.so").get().asFile.absolutePath)
     systemProperty("xfiles.libarchive.tests", rootProject.file("app/native/third_party/libarchive/libarchive/test").absolutePath)
 }
