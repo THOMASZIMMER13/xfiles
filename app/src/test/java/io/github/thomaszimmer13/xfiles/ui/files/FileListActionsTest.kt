@@ -37,6 +37,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.After
 import org.junit.Before
+import io.github.thomaszimmer13.xfiles.ui.waitLooping
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -102,13 +103,13 @@ class FileListActionsTest {
 
     // Délai large : le premier test d'une JVM paie le démarrage de Compose et de Robolectric.
     private fun waitFor(name: String) =
-        compose.waitUntil(30_000) { compose.onAllNodes(hasContentDescription("$name,", substring = true)).fetchSemanticsNodes().isNotEmpty() }
+        compose.waitLooping() { compose.onAllNodes(hasContentDescription("$name,", substring = true)).fetchSemanticsNodes().isNotEmpty() }
 
     private fun waitGone(name: String) =
-        compose.waitUntil(10_000) { compose.onAllNodes(hasContentDescription("$name,", substring = true)).fetchSemanticsNodes().isEmpty() }
+        compose.waitLooping() { compose.onAllNodes(hasContentDescription("$name,", substring = true)).fetchSemanticsNodes().isEmpty() }
 
     private fun waitText(text: String) =
-        compose.waitUntil(10_000) { compose.onAllNodes(hasText(text, substring = true)).fetchSemanticsNodes().isNotEmpty() }
+        compose.waitLooping() { compose.onAllNodes(hasText(text, substring = true)).fetchSemanticsNodes().isNotEmpty() }
 
     private fun assertFileRow(name: String) {
         val list = actions(name)
@@ -196,7 +197,7 @@ class FileListActionsTest {
         assertTrue(runBlocking { prefs.recentFiles.first() }.none { it.path == a })
         waitText(app.getString(R.string.deleted_forever, "a.txt"))
         // Focus sur le voisin, et sur lui seul.
-        compose.waitUntil(10_000) { compose.onAllNodes(focused.and(hasContentDescription("b.txt,", substring = true))).fetchSemanticsNodes().isNotEmpty() }
+        compose.waitLooping() { compose.onAllNodes(focused.and(hasContentDescription("b.txt,", substring = true))).fetchSemanticsNodes().isNotEmpty() }
         compose.onAllNodes(focused).assertCountEquals(1)
     }
 
@@ -225,7 +226,7 @@ class FileListActionsTest {
         assertTrue(files[2].exists())
         waitText(app.resources.getQuantityString(R.plurals.deleted_forever_many, 2, 2))
         assertFalse(viewModel.actions.state.value.selecting)
-        compose.waitUntil(10_000) { compose.onAllNodes(focused.and(hasContentDescription("c.txt,", substring = true))).fetchSemanticsNodes().isNotEmpty() }
+        compose.waitLooping() { compose.onAllNodes(focused.and(hasContentDescription("c.txt,", substring = true))).fetchSemanticsNodes().isNotEmpty() }
     }
 
     @Test fun favoritesSelectionRemovesFavorites() {
@@ -259,7 +260,7 @@ class FileListActionsTest {
         waitFor("z.txt")
         assertEquals(before.map { if (it == "b.txt") "z.txt" else it }, viewModel.state.value.results!!.map { it.item.name })
         assertTrue(File(dir, "z.txt").isFile)
-        compose.waitUntil(10_000) { compose.onAllNodes(focused.and(hasContentDescription("z.txt,", substring = true))).fetchSemanticsNodes().isNotEmpty() }
+        compose.waitLooping() { compose.onAllNodes(focused.and(hasContentDescription("z.txt,", substring = true))).fetchSemanticsNodes().isNotEmpty() }
     }
 
     @Test fun renameFollowsFavoriteAndHistory() {

@@ -65,6 +65,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 
@@ -88,6 +89,12 @@ class FavoritesViewModel(application: Application) : AndroidViewModel(applicatio
     val state: StateFlow<FavoritesUiState> = _state.asStateFlow()
     val announcer = Announcer(viewModelScope)
 
+    /**
+     * Une seule relecture à la fois : sans cela, une relecture lancée avant la mise à jour des préférences
+     * (renommage) pouvait finir après celle qui suit, et l'élément renommé disparaissait de la liste.
+     */
+    private val refreshLock = kotlinx.coroutines.sync.Mutex()
+
     /** Actions de l'Explorer sur les favoris (corbeille, sélection, renommer…). */
     val actions = FileActions(application, viewModelScope, announcer, this)
 
@@ -110,7 +117,9 @@ class FavoritesViewModel(application: Application) : AndroidViewModel(applicatio
         viewModelScope.launch { refresh() }
     }
 
-    override suspend fun refresh() {
+    override suspend fun refresh() = refreshLock.withLock { refreshNow() }
+
+    private suspend fun refreshNow() {
         val all = withContext(Dispatchers.IO) {
             val roots = volumes.volumeRoots()
             paths.map { path ->

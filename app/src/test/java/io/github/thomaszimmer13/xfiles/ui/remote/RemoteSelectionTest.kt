@@ -28,6 +28,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import io.github.thomaszimmer13.xfiles.ui.waitLooping
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -69,7 +70,7 @@ class RemoteSelectionTest {
         app.container.remote.connector = { FakeClient(files) }
         val viewModel = RemoteFolderViewModel(app)
         compose.setContent { RemoteFolderScreen(serverId = ShizukuAccess.SERVER_ID, path = "/Docs", onOpen = {}, onBack = {}, viewModel = viewModel) }
-        compose.waitUntil(30_000) { compose.onAllNodes(hasContentDescription("c.txt,", substring = true)).fetchSemanticsNodes().isNotEmpty() }
+        compose.waitLooping() { compose.onAllNodes(hasContentDescription("c.txt,", substring = true)).fetchSemanticsNodes().isNotEmpty() }
         return viewModel
     }
 
@@ -100,11 +101,11 @@ class RemoteSelectionTest {
         assertEquals(setOf("/Docs/a.txt", "/Docs/b.txt"), viewModel.state.value.selected)
 
         viewModel.deleteSelection()
-        compose.waitUntil(30_000) { compose.onAllNodes(hasText(app.resources.getQuantityString(R.plurals.remote_deleted_many, 2, 2), substring = true)).fetchSemanticsNodes().isNotEmpty() }
+        compose.waitLooping() { compose.onAllNodes(hasText(app.resources.getQuantityString(R.plurals.remote_deleted_many, 2, 2), substring = true)).fetchSemanticsNodes().isNotEmpty() }
         assertEquals(setOf("/Docs/c.txt"), files.keys)
         assertFalse(viewModel.state.value.selecting)
         val focused = SemanticsMatcher.expectValue(SemanticsProperties.Focused, true)
-        compose.waitUntil(10_000) { compose.onAllNodes(focused.and(hasContentDescription("c.txt,", substring = true))).fetchSemanticsNodes().isNotEmpty() }
+        compose.waitLooping() { compose.onAllNodes(focused.and(hasContentDescription("c.txt,", substring = true))).fetchSemanticsNodes().isNotEmpty() }
     }
 
     @Test fun remoteSelectionDownloadsSeveral() {
@@ -112,7 +113,7 @@ class RemoteSelectionTest {
         viewModel.startSelection()
         viewModel.toggleSelectAll()
         viewModel.downloadSelection()
-        compose.waitUntil(30_000) { compose.onAllNodes(hasText(app.resources.getQuantityString(R.plurals.remote_downloaded_many, 3, 3), substring = true)).fetchSemanticsNodes().isNotEmpty() }
+        compose.waitLooping() { compose.onAllNodes(hasText(app.resources.getQuantityString(R.plurals.remote_downloaded_many, 3, 3), substring = true)).fetchSemanticsNodes().isNotEmpty() }
         val downloads = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
         assertEquals("ccc", File(downloads, "c.txt").readText())
         assertTrue(File(downloads, "a.txt").isFile && File(downloads, "b.txt").isFile)

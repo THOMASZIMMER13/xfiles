@@ -323,8 +323,9 @@ fun FileFocusEffect(
             is FocusRequest.Item -> {
                 val index = indexOf(request.path)
                 if (index < 0) {
-                    // Élément sorti de la liste (renommé hors de la catégorie, par exemple) : titre.
-                    withFrameNanos { }
+                    // Pas encore dans la liste (elle se relit après un renommage) : on attend qu'elle change,
+                    // ce qui relance cet effet. Toujours absent au bout de 2 s : focus sur le titre.
+                    kotlinx.coroutines.delay(2_000)
                     runCatching { titleFocus.requestFocus() }
                 } else {
                     onItem(request.path)

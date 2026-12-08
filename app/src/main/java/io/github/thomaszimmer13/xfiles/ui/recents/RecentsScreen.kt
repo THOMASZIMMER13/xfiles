@@ -70,6 +70,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.concurrent.TimeUnit
@@ -95,6 +96,12 @@ class RecentsViewModel(application: Application) : AndroidViewModel(application)
     private val _state = MutableStateFlow(RecentsUiState())
     val state: StateFlow<RecentsUiState> = _state.asStateFlow()
     val announcer = Announcer(viewModelScope)
+
+    /**
+     * Une seule relecture à la fois : sans cela, une relecture lancée avant la mise à jour des préférences
+     * (renommage) pouvait finir après celle qui suit, et l'élément renommé disparaissait de la liste.
+     */
+    private val refreshLock = kotlinx.coroutines.sync.Mutex()
 
     /** Actions de l'Explorer (corbeille, sélection, renommer…) sur les éléments des Récents. */
     val actions = FileActions(application, viewModelScope, announcer, this)
@@ -130,7 +137,9 @@ class RecentsViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch { refresh() }
     }
 
-    override suspend fun refresh() {
+    override suspend fun refresh() = refreshLock.withLock { refreshNow() }
+
+    private suspend fun refreshNow() {
         var folders: List<RecentFolder> = emptyList()
         val (opened, modified) = withContext(Dispatchers.IO) {
             val roots = volumes.volumeRoots()

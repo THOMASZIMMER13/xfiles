@@ -16,6 +16,7 @@ import io.github.thomaszimmer13.xfiles.XFilesApplication
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import io.github.thomaszimmer13.xfiles.ui.waitLooping
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -61,8 +62,7 @@ class FolderScreenTest {
         compose.setContent {
             FolderScreen(path = dir.path, focusPath = null, onOpen = {}, onBack = {}, onJump = {}, rootLabel = "Explorer", viewModel = viewModel)
         }
-        // Délai large : le premier test d'une JVM paie le démarrage de Compose et de Robolectric.
-        compose.waitUntil(30_000) { compose.onAllNodes(hasContentDescription("c.txt,", substring = true)).fetchSemanticsNodes().isNotEmpty() }
+        compose.waitLooping { compose.onAllNodes(hasContentDescription("c.txt,", substring = true)).fetchSemanticsNodes().isNotEmpty() }
     }
 
     @Test fun rowsAreSingleNodesReadInOrder() {
@@ -99,13 +99,13 @@ class FolderScreenTest {
         val b = viewModel.state.value.items.single { it.name == "b.txt" }
         viewModel.deleteForever(b)
         val focused = SemanticsMatcher.expectValue(SemanticsProperties.Focused, true)
-        compose.waitUntil(10_000) { compose.onAllNodes(focused.and(hasContentDescription("c.txt,", substring = true))).fetchSemanticsNodes().isNotEmpty() }
+        compose.waitLooping() { compose.onAllNodes(focused.and(hasContentDescription("c.txt,", substring = true))).fetchSemanticsNodes().isNotEmpty() }
         compose.onAllNodes(focused).assertCountEquals(1)
 
         // Suppression du dernier : le précédent.
         val c = viewModel.state.value.items.single { it.name == "c.txt" }
         viewModel.deleteForever(c)
-        compose.waitUntil(10_000) { compose.onAllNodes(focused.and(hasContentDescription("a.txt,", substring = true))).fetchSemanticsNodes().isNotEmpty() }
+        compose.waitLooping() { compose.onAllNodes(focused.and(hasContentDescription("a.txt,", substring = true))).fetchSemanticsNodes().isNotEmpty() }
     }
 }
 
@@ -124,7 +124,7 @@ class ExplorerDualPaneTest {
         File(dir, "titre.mp3").writeText("x")
         compose.setContent { ExplorerScreen(openRequest = dir.path) }
         val focused = SemanticsMatcher.expectValue(SemanticsProperties.Focused, true)
-        compose.waitUntil(10_000) { compose.onAllNodes(focused).fetchSemanticsNodes().isNotEmpty() }
+        compose.waitLooping() { compose.onAllNodes(focused).fetchSemanticsNodes().isNotEmpty() }
         compose.waitForIdle()
         val nodes = compose.onAllNodes(focused).fetchSemanticsNodes()
         assertTrue("nœuds focalisés : ${nodes.size}", nodes.size == 1)
