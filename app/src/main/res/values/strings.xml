@@ -31,6 +31,7 @@
 
     <!-- Actions communes (les libellés d'action sont lus après « Appuyez deux fois pour ») -->
     <string name="action_back">Retour</string>
+    <string name="row_more_actions">Autres actions</string>
     <string name="action_open">ouvrir</string>
 
     <!-- Dossiers -->
@@ -760,6 +761,20 @@
     <string name="scan_camera_needed">Le scanner a besoin de la caméra. Elle ne sert qu\'ici, et les photos restent sur le téléphone.</string>
     <string name="scan_camera_blocked">Android ne propose plus d\'autoriser la caméra. Ouvrez les réglages, puis Autorisations, Appareil photo, Autoriser.</string>
     <string name="scan_open_settings">Ouvrir les réglages d\'XFiles</string>
+    <string name="scan_resume_title">Reprendre le scan interrompu ?</string>
+    <plurals name="scan_resume_message">
+        <item quantity="one">%1$d page n\'avait pas été enregistrée.</item>
+        <item quantity="many">%1$d pages n\'avaient pas été enregistrées.</item>
+        <item quantity="other">%1$d pages n\'avaient pas été enregistrées.</item>
+    </plurals>
+    <string name="scan_resume">Reprendre</string>
+    <string name="scan_resume_delete">Supprimer ces pages</string>
+    <string name="scan_resume_deleted">Pages supprimées.</string>
+    <plurals name="scan_resumed">
+        <item quantity="one">Scan repris, %1$d page.</item>
+        <item quantity="many">Scan repris, %1$d pages.</item>
+        <item quantity="other">Scan repris, %1$d pages.</item>
+    </plurals>
     <string name="scan_allow_camera">Autoriser la caméra</string>
     <string name="scan_aim">Tenez le téléphone à plat, à une trentaine de centimètres au-dessus de la page.</string>
     <string name="scan_no_text">Aucun texte visible. Visez la page, à une trentaine de centimètres.</string>
@@ -892,6 +907,35 @@
     <string name="server_user">Nom d\'utilisateur</string>
     <string name="server_user_help">Vide : connexion invitée ou anonyme.</string>
     <string name="server_password">Mot de passe</string>
+    <string name="server_key">Clé privée</string>
+    <string name="server_key_none">Facultatif. Avec une clé, le mot de passe peut rester vide. Le serveur doit déjà connaître la clé publique.</string>
+    <string name="server_key_known">Clé enregistrée : %1$s</string>
+    <string name="server_key_locked">Clé enregistrée, protégée par une phrase secrète.</string>
+    <string name="server_key_choose">Choisir un fichier de clé</string>
+    <string name="server_key_change">Changer de clé</string>
+    <string name="server_key_remove">Retirer la clé</string>
+    <string name="server_key_added">Clé ajoutée.</string>
+    <string name="server_key_needs_passphrase">Clé ajoutée. Elle est protégée : tapez sa phrase secrète.</string>
+    <string name="server_key_public">Ce fichier est la clé publique. Choisissez la clé privée, le fichier du même nom sans « .pub ».</string>
+    <string name="server_key_invalid">Ce fichier n\'est pas une clé privée.</string>
+    <string name="server_key_removed">Clé retirée.</string>
+    <string name="server_passphrase">Phrase secrète de la clé</string>
+    <string name="server_passphrase_help">Vide si la clé n\'est pas protégée.</string>
+    <string name="remote_error_key">Clé privée illisible, ou phrase secrète incorrecte. Modifiez le serveur.</string>
+    <string name="server_key_no_picker">Aucune application ne permet de choisir un fichier.</string>
+    <string name="edited_title">Enregistrer les modifications ?</string>
+    <string name="edited_message">« %1$s » a été modifié dans une autre application. L\'enregistrer sur %2$s ?</string>
+    <string name="edited_later">Plus tard</string>
+    <string name="edited_discard">Ne pas enregistrer</string>
+    <string name="edited_saving">Enregistrement de %1$s</string>
+    <string name="edited_saved">« %1$s » est enregistré sur %2$s.</string>
+    <string name="edited_saved_beside">L\'original a changé entre-temps. Vos modifications sont enregistrées à côté, sous le nom « %1$s ».</string>
+    <string name="edited_failed">« %1$s » n\'a pas été enregistré. %2$s Vos modifications sont gardées sur le téléphone.</string>
+    <string name="edited_beside_name">%1$s (version modifiée)</string>
+    <string name="vault_edits_title">Fichiers modifiés</string>
+    <string name="vault_edits_saved">Coffre %1$s : vos modifications faites dans une autre application sont enregistrées à côté des originaux, avec « version modifiée » dans le nom.</string>
+    <string name="vault_edits_lost">Coffre %1$s : le coffre s\'est refermé sans pouvoir enregistrer des modifications faites dans une autre application.</string>
+    <string name="vault_edits_unsaved">Des fichiers modifiés n\'ont pas pu être enregistrés. Le coffre %1$s reste ouvert.</string>
     <string name="server_domain">Domaine</string>
     <string name="server_domain_help">Facultatif, souvent vide.</string>
     <string name="server_https">Connexion sécurisée (HTTPS)</string>

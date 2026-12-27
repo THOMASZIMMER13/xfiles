@@ -10,7 +10,8 @@ import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Compte en ligne par rclone. [remote] : nom de la configuration rclone (« xf1a2b… »).
- * Téléchargement et envoi passent par un fichier de passage dans [workDir], avec l'avancement lu
+ * Un fichier est lu ou écrit directement à sa place ([downloadFile], [uploadFile]) : pas besoin du double de place.
+ * Seuls les flux ([download], [upload]) passent par un fichier de passage dans [workDir]. L'avancement est lu
  * dans les statistiques de rclone ; un fil interrompu arrête la copie en cours.
  */
 class RcloneRemote(
@@ -43,11 +44,7 @@ class RcloneRemote(
     override fun download(path: String, out: OutputStream, progress: TransferProgress?) {
         val temp = File.createTempFile("xfdown", null, workDir)
         try {
-            copyJob(
-                path,
-                JSONObject().put("srcFs", fs).put("srcRemote", rel(path)).put("dstFs", temp.parent).put("dstRemote", temp.name),
-                progress,
-            )
+            downloadFile(path, temp, progress)
             temp.inputStream().use { copyWithProgress(it, out, temp.length(), null) }
         } finally {
             temp.delete()
@@ -58,15 +55,39 @@ class RcloneRemote(
         val temp = File.createTempFile("xfup", null, workDir)
         try {
             temp.outputStream().use { copyWithProgress(input, it, size, null) }
-            copyJob(
-                path,
-                JSONObject().put("srcFs", temp.parent).put("srcRemote", temp.name).put("dstFs", fs).put("dstRemote", rel(path)),
-                progress,
-            )
+            uploadFile(temp, path, progress)
         } finally {
             temp.delete()
         }
     }
+
+    /**
+     * « Inplace » : écrit dans [target] même, déjà un nom provisoire chez l'appelant ; rclone en créerait sinon un
+     * second, que rien n'effacerait après un arrêt brutal. « IgnoreTimes » : toujours copier ; sinon rclone saute un
+     * fichier de même taille en le croyant inchangé, et une modification serait perdue.
+     */
+    override fun downloadFile(path: String, target: File, progress: TransferProgress?) = copyJob(
+        path,
+        JSONObject().put("srcFs", fs).put("srcRemote", rel(path)).put("dstFs", localFs(target, ",no_set_modtime=true")).put("dstRemote", target.name)
+            .put("_config", JSONObject().put("Inplace", true).put("IgnoreTimes", true)),
+        progress,
+    )
+
+    override fun uploadFile(source: File, path: String, progress: TransferProgress?) = copyJob(
+        path,
+        JSONObject().put("srcFs", localFs(source)).put("srcRemote", source.name).put("dstFs", fs).put("dstRemote", rel(path))
+            .put("_config", JSONObject().put("IgnoreTimes", true)),
+        progress,
+    )
+
+    /** Le service (ou « crypt » sur le téléphone) ne remplace l'ancien fichier qu'une fois le nouveau complet. */
+    override fun replaceFile(source: File, path: String, progress: TransferProgress?) = uploadFile(source, path, progress)
+
+    /**
+     * Dossier de [file] pour rclone. « encoding » : celui de ses noms internes, pour que chaque nom passe tel quel.
+     * En écriture, les dates ne sont pas réglées (no_set_modtime) : certains stockages d'Android le refusent.
+     */
+    private fun localFs(file: File, options: String = "") = ":local,encoding='Slash,Ctl,Del,Dot'$options:" + file.absoluteFile.parent
 
     /** Copie d'un fichier en tâche de fond rclone, suivie jusqu'à la fin ; annulée si le fil est interrompu. */
     private fun copyJob(path: String, args: JSONObject, progress: TransferProgress?) {

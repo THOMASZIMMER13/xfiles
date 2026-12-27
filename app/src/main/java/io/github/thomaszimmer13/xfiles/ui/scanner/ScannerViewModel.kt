@@ -35,6 +35,8 @@ data class ScannerUiState(
     val torch: Boolean = false,
     /** PDF enregistré : le lecteur l'ouvre. */
     val saved: File? = null,
+    /** Pages d'un scan interrompu, à reprendre ou à supprimer ; 0 : rien à proposer. */
+    val resumable: Int = 0,
 )
 
 /**
@@ -58,7 +60,45 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
     private var cooldownUntil = 0L
     /** Après une photo, il faut que le cadre change (page tournée) avant la photo automatique suivante. */
     private var needsChange = false
-    private val workDir = File(application.cacheDir, "$SCAN_DIR/${System.currentTimeMillis()}").apply { mkdirs() }
+    private val store = container.scans
+    private var workDir = store.create()
+
+    /** Scan interrompu proposé à l'ouverture. */
+    private var interrupted: Pair<File, List<ScannedPage>>? = null
+
+    init {
+        viewModelScope.launch {
+            val found = withContext(Dispatchers.IO) { store.interrupted() } ?: return@launch
+            // Une page a pu être prise entre-temps : la question sera posée la prochaine fois.
+            if (_state.value.pages.isNotEmpty() || _state.value.processing) return@launch
+            interrupted = found
+            _state.update { it.copy(resumable = found.second.size) }
+        }
+    }
+
+    fun resumeInterrupted() {
+        val (dir, pages) = interrupted ?: return
+        interrupted = null
+        store.adopt(dir)
+        store.delete(workDir)
+        workDir = dir
+        _state.update { it.copy(resumable = 0, pages = pages) }
+        announcer.announce(getApplication<Application>().resources.getQuantityString(R.plurals.scan_resumed, pages.size, pages.size))
+    }
+
+    fun deleteInterrupted() {
+        val (dir, _) = interrupted ?: return
+        interrupted = null
+        _state.update { it.copy(resumable = 0) }
+        viewModelScope.launch(Dispatchers.IO) { store.delete(dir) }
+        announcer.announce(getApplication<Application>().getString(R.string.scan_resume_deleted))
+    }
+
+    /** Décision remise à plus tard : on commence un nouveau scan, l'ancien sera proposé de nouveau. */
+    fun postponeInterrupted() {
+        interrupted = null
+        _state.update { it.copy(resumable = 0) }
+    }
 
     /** Demandé par l'écran quand la capture automatique décide de prendre la photo. */
     var onAutoCapture: (() -> Unit)? = null
@@ -72,7 +112,7 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
     /** Image d'aperçu déjà tournée comme l'écran ; ignorée si l'analyse précédente n'est pas finie. */
     fun onFrame(bitmap: Bitmap) {
         val s = _state.value
-        if (ocr.state.value !is OcrModelState.Ready || s.processing || s.saving || !analyzing.compareAndSet(false, true)) {
+        if (ocr.state.value !is OcrModelState.Ready || s.processing || s.saving || s.resumable > 0 || !analyzing.compareAndSet(false, true)) {
             bitmap.recycle()
             return
         }
@@ -132,16 +172,19 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
         announcer.announce(app.getString(R.string.scan_captured))
         viewModelScope.launch {
             try {
-                val number = _state.value.pages.size + 1
+                val number = nextNumber()
                 val file = pageFile(number)
                 withContext(Dispatchers.IO) { file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, 85, it) } }
                 val page = ocr.recognize(bitmap)
                 val scanned = ScannedPage(file, bitmap.width, bitmap.height, page.lines, page.paragraphs)
+                // Gardée sur le téléphone : si Android ferme l'app, la page sera proposée au retour.
+                withContext(Dispatchers.IO) { runCatching { store.save(scanned) } }
                 _state.update { it.copy(pages = it.pages + scanned, processing = false) }
                 val start = page.paragraphs.joinToString(" ").take(80).substringBeforeLast(' ', page.paragraphs.joinToString(" ").take(80))
+                val count = _state.value.pages.size
                 announcer.announce(
-                    if (page.paragraphs.isEmpty()) app.getString(R.string.scan_page_added_empty, number)
-                    else app.getString(R.string.scan_page_added, number, start),
+                    if (page.paragraphs.isEmpty()) app.getString(R.string.scan_page_added_empty, count)
+                    else app.getString(R.string.scan_page_added, count, start),
                 )
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
@@ -165,17 +208,21 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
     }
 
     /**
-     * Image de la page [number]. Le dossier est recréé au besoin : il est effacé après chaque enregistrement,
+     * Image de la page [number]. Le dossier est créé au besoin : il est effacé après chaque enregistrement,
      * et le scan suivant de la même session échouait sinon à chaque photo (audit A-15).
      */
-    internal fun pageFile(number: Int): File = File(workDir.apply { mkdirs() }, "page-$number.jpg")
+    internal fun pageFile(number: Int): File = store.image(workDir, number)
+
+    /** Après la dernière page : une page illisible d'un scan repris peut manquer au milieu. */
+    private fun nextNumber(): Int =
+        (_state.value.pages.maxOfOrNull { it.image.nameWithoutExtension.substringAfter('-').toIntOrNull() ?: 0 } ?: 0) + 1
 
     fun captureFailed() = announcer.announce(getApplication<Application>().getString(R.string.scan_capture_failed))
 
     fun removeLastPage() {
         val pages = _state.value.pages
         if (pages.isEmpty()) return
-        pages.last().image.delete()
+        store.remove(pages.last())
         _state.update { it.copy(pages = pages.dropLast(1)) }
         announcer.announce(getApplication<Application>().resources.getQuantityString(R.plurals.scan_page_removed, pages.size - 1, pages.size - 1))
     }
@@ -213,8 +260,9 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
                 // Le lecteur ouvrira tout de suite le texte reconnu, sans relire le PDF.
                 withContext(Dispatchers.IO) {
                     ocr.store(target, pages.map { it.paragraphs })
-                    io.github.thomaszimmer13.xfiles.data.fs.deleteRecursivelyNoFollow(workDir)
+                    store.delete(workDir)
                 }
+                workDir = store.create()
                 container.feedback.success()
                 announcer.announce(app.resources.getQuantityString(R.plurals.scan_saved, pages.size, target.name, pages.size))
                 _state.update { it.copy(saving = false, saved = target, pages = emptyList()) }
@@ -227,30 +275,21 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun discard() {
-        _state.value.pages.forEach { it.image.delete() }
+        store.delete(workDir)
+        workDir = store.create()
         _state.update { it.copy(pages = emptyList()) }
     }
 
     fun consumeSaved() = _state.update { it.copy(saved = null) }
 
     override fun onCleared() {
-        io.github.thomaszimmer13.xfiles.data.fs.deleteRecursivelyNoFollow(workDir)
+        // App fermée sans décision : les pages prises seront proposées à la prochaine ouverture du scanner.
+        if (_state.value.pages.isEmpty()) store.delete(workDir) else store.release(workDir)
     }
 
     companion object {
         private const val SPEAK_INTERVAL_MS = 2_500L
         private const val COOLDOWN_MS = 3_000L
-        private const val SCAN_DIR = "scan"
-
-        /**
-         * Efface les photos laissées par un arrêt brutal : ce sont des documents personnels, rien ne les
-         * effaçait (audit A-22). Les dossiers créés depuis [startedAt] sont ceux d'un scan en cours.
-         */
-        fun purgeOrphans(cacheDir: File, startedAt: Long) {
-            File(cacheDir, SCAN_DIR).listFiles().orEmpty()
-                .filter { (it.name.toLongOrNull() ?: 0L) < startedAt }
-                .forEach { io.github.thomaszimmer13.xfiles.data.fs.deleteRecursivelyNoFollow(it) }
-        }
 
         fun guidanceText(g: Guidance): Int = when (g) {
             Guidance.NO_TEXT -> R.string.scan_no_text

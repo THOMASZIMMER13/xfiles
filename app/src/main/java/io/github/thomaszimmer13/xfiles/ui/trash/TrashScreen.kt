@@ -37,7 +37,6 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
@@ -58,7 +57,10 @@ import io.github.thomaszimmer13.xfiles.a11y.FileTypeDescriber
 import io.github.thomaszimmer13.xfiles.a11y.SizeFormatter
 import io.github.thomaszimmer13.xfiles.ui.components.ConfirmDialog
 import io.github.thomaszimmer13.xfiles.ui.components.FocusOnceEffect
+import io.github.thomaszimmer13.xfiles.ui.components.RowAction
+import io.github.thomaszimmer13.xfiles.ui.components.RowMenu
 import io.github.thomaszimmer13.xfiles.ui.components.StatusMessage
+import io.github.thomaszimmer13.xfiles.ui.components.asCustomActions
 import io.github.thomaszimmer13.xfiles.ui.components.XFilesTopBar
 import io.github.thomaszimmer13.xfiles.ui.components.ToolButton
 import androidx.compose.foundation.background
@@ -293,6 +295,12 @@ internal fun TrashRow(
     val selectLabel = stringResource(R.string.action_select)
     val checkLabel = stringResource(if (selected) R.string.toggle_unselect else R.string.toggle_select)
 
+    val menu = buildList {
+        add(RowAction(restoreLabel) { onRestore() })
+        onSelect?.let { select -> add(RowAction(selectLabel) { select() }) }
+        add(RowAction(deleteLabel) { onDelete() })
+    }
+
     Column {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -311,11 +319,7 @@ internal fun TrashRow(
                     }
                     onClick(label = chooseLabel) { onChoose(); true }
                     // Comme ailleurs, l'action destructrice en dernier.
-                    customActions = buildList {
-                        add(CustomAccessibilityAction(restoreLabel) { onRestore(); true })
-                        onSelect?.let { select -> add(CustomAccessibilityAction(selectLabel) { select(); true }) }
-                        add(CustomAccessibilityAction(deleteLabel) { onDelete(); true })
-                    }
+                    customActions = menu.asCustomActions()
                 }
                 .clickable(onClick = if (selecting) onToggle else onChoose)
                 .padding(horizontal = 16.dp, vertical = 8.dp),
@@ -331,7 +335,7 @@ internal fun TrashRow(
                 )
             }
             Spacer(Modifier.width(16.dp))
-            Column {
+            Column(Modifier.weight(1f)) {
                 Text(entry.name, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Text(
                     visibleDetail,
@@ -341,6 +345,7 @@ internal fun TrashRow(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
+            if (!selecting) RowMenu(menu)
         }
         HorizontalDivider(Modifier.padding(start = 56.dp))
     }

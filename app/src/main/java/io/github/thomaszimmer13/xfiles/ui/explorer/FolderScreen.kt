@@ -41,7 +41,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
@@ -55,6 +54,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import io.github.thomaszimmer13.xfiles.ui.components.ActionsDropdown
+import io.github.thomaszimmer13.xfiles.ui.components.RowAction
+import io.github.thomaszimmer13.xfiles.ui.components.RowMenu
+import io.github.thomaszimmer13.xfiles.ui.components.asCustomActions
 import io.github.thomaszimmer13.xfiles.R
 import io.github.thomaszimmer13.xfiles.a11y.FileDescriptions
 import io.github.thomaszimmer13.xfiles.data.archive.isArchive
@@ -542,7 +545,11 @@ private fun Breadcrumb(crumbs: List<Crumb>, rootLabel: String, onJump: (String?)
     // Du parent le plus proche au plus lointain, puis la liste des emplacements.
     val targets = crumbs.dropLast(1).asReversed()
     val labels = targets.map { stringResource(R.string.breadcrumb_go_to, it.name) }
+    val jumps = targets.mapIndexed { i, crumb -> RowAction(labels[i]) { onJump(crumb.path) } } + RowAction(rootLabel) { onJump(null) }
+    // Sans TalkBack : toucher le fil d'Ariane ouvre le même choix.
+    var open by remember { mutableStateOf(false) }
 
+    Box {
     Text(
         text = crumbs.joinToString(" › ") { it.name },
         style = MaterialTheme.typography.bodySmall,
@@ -554,11 +561,12 @@ private fun Breadcrumb(crumbs: List<Crumb>, rootLabel: String, onJump: (String?)
             .padding(horizontal = 16.dp, vertical = 4.dp)
             .clearAndSetSemantics {
                 contentDescription = spoken
-                customActions = targets.mapIndexed { i, crumb ->
-                    CustomAccessibilityAction(labels[i]) { onJump(crumb.path); true }
-                } + CustomAccessibilityAction(rootLabel) { onJump(null); true }
-            },
+                customActions = jumps.asCustomActions()
+            }
+            .clickable { open = true },
     )
+    ActionsDropdown(open, jumps) { open = false }
+    }
 }
 
 /**
@@ -602,6 +610,38 @@ private fun FileRow(
     val newTabLabel = stringResource(R.string.action_open_new_tab)
     val copyOtherLabel = stringResource(R.string.action_copy_other_pane, actions.otherName)
     val moveOtherLabel = stringResource(R.string.action_move_other_pane, actions.otherName)
+    // Une seule liste pour TalkBack (actions personnalisées) et pour l'écran (bouton « ⋮ »).
+    val menu = buildList {
+        if (item.isDirectory) actions.openInNewTab?.let { add(RowAction(newTabLabel) { it(item) }) }
+        if (!item.isDirectory) {
+            add(RowAction(openWithLabel) { actions.openWith(item) })
+            add(RowAction(shareLabel) { actions.share(item) })
+        }
+        add(RowAction(renameLabel) { actions.rename(item) })
+        add(RowAction(copyLabel) { actions.copy(item) })
+        add(RowAction(moveLabel) { actions.move(item) })
+        actions.copyToOther?.let { add(RowAction(copyOtherLabel) { it(item) }) }
+        actions.moveToOther?.let { add(RowAction(moveOtherLabel) { it(item) }) }
+        add(RowAction(duplicateLabel) { actions.duplicate(item) })
+        if (!item.isDirectory && (OcrService.isImage(item.name) || item.name.endsWith(".pdf", ignoreCase = true))) {
+            add(RowAction(ocrLabel) { actions.recognizeText(item) })
+        }
+        if (!item.isDirectory && MediaKinds.isMedia(item.name)) {
+            add(RowAction(enqueueLabel) { actions.enqueue(item) })
+        }
+        if (!item.isDirectory && MediaKinds.isAudio(item.name)) {
+            add(RowAction(addPlaylistLabel) { actions.addToPlaylist(item) })
+        }
+        if (!item.isDirectory && isArchive(item.name)) {
+            add(RowAction(extractLabel) { actions.extract(item) })
+        }
+        add(RowAction(compressLabel) { actions.compress(item) })
+        add(RowAction(favoriteLabel) { actions.toggleFavorite(item) })
+        if (item.isDirectory) add(RowAction(shortcutLabel) { actions.addShortcut(item) })
+        add(RowAction(selectLabel) { actions.select(item) })
+        add(RowAction(detailsLabel) { actions.details(item) })
+        add(RowAction(trashLabel) { actions.moveToTrash(item) })
+    }
 
     Column {
         Row(
@@ -620,37 +660,7 @@ private fun FileRow(
                         return@clearAndSetSemantics
                     }
                     onClick(label = openLabel) { actions.open(item); true }
-                    customActions = buildList {
-                        if (item.isDirectory) actions.openInNewTab?.let { add(CustomAccessibilityAction(newTabLabel) { it(item); true }) }
-                        if (!item.isDirectory) {
-                            add(CustomAccessibilityAction(openWithLabel) { actions.openWith(item); true })
-                            add(CustomAccessibilityAction(shareLabel) { actions.share(item); true })
-                        }
-                        add(CustomAccessibilityAction(renameLabel) { actions.rename(item); true })
-                        add(CustomAccessibilityAction(copyLabel) { actions.copy(item); true })
-                        add(CustomAccessibilityAction(moveLabel) { actions.move(item); true })
-                        actions.copyToOther?.let { add(CustomAccessibilityAction(copyOtherLabel) { it(item); true }) }
-                        actions.moveToOther?.let { add(CustomAccessibilityAction(moveOtherLabel) { it(item); true }) }
-                        add(CustomAccessibilityAction(duplicateLabel) { actions.duplicate(item); true })
-                        if (!item.isDirectory && (OcrService.isImage(item.name) || item.name.endsWith(".pdf", ignoreCase = true))) {
-                            add(CustomAccessibilityAction(ocrLabel) { actions.recognizeText(item); true })
-                        }
-                        if (!item.isDirectory && MediaKinds.isMedia(item.name)) {
-                            add(CustomAccessibilityAction(enqueueLabel) { actions.enqueue(item); true })
-                        }
-                        if (!item.isDirectory && MediaKinds.isAudio(item.name)) {
-                            add(CustomAccessibilityAction(addPlaylistLabel) { actions.addToPlaylist(item); true })
-                        }
-                        if (!item.isDirectory && isArchive(item.name)) {
-                            add(CustomAccessibilityAction(extractLabel) { actions.extract(item); true })
-                        }
-                        add(CustomAccessibilityAction(compressLabel) { actions.compress(item); true })
-                        add(CustomAccessibilityAction(favoriteLabel) { actions.toggleFavorite(item); true })
-                        if (item.isDirectory) add(CustomAccessibilityAction(shortcutLabel) { actions.addShortcut(item); true })
-                        add(CustomAccessibilityAction(selectLabel) { actions.select(item); true })
-                        add(CustomAccessibilityAction(detailsLabel) { actions.details(item); true })
-                        add(CustomAccessibilityAction(trashLabel) { actions.moveToTrash(item); true })
-                    }
+                    customActions = menu.asCustomActions()
                 }
                 .clickable { if (selecting) actions.toggle(item) else actions.open(item) }
                 .padding(horizontal = 16.dp, vertical = 8.dp),
@@ -670,7 +680,7 @@ private fun FileRow(
                 tint = MaterialTheme.colorScheme.primary,
             )
             Spacer(Modifier.width(16.dp))
-            Column {
+            Column(Modifier.weight(1f)) {
                 Text(item.name, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Text(
                     FileDescriptions.visibleDetail(item),
@@ -678,6 +688,7 @@ private fun FileRow(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+            if (!selecting) RowMenu(menu)
         }
         HorizontalDivider(Modifier.padding(start = 56.dp))
     }

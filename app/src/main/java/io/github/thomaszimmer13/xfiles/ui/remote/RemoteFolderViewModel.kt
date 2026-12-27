@@ -179,9 +179,13 @@ class RemoteFolderViewModel(application: Application) : AndroidViewModel(applica
     fun lockVault() {
         val server = _state.value.server ?: return
         stopOwnTransfer()
-        vaults.lock(server.id)
-        _state.update { it.copy(locked = true, entries = emptyList()) }
-        announcer.announce(text(R.string.vault_locked_now, server.name))
+        viewModelScope.launch {
+            // Fichiers modifiés dans une autre app : renvoyés dans le coffre avant que leurs copies soient effacées.
+            if (!container.saveVaultEdits(server.id)) return@launch announcer.announce(text(R.string.vault_edits_unsaved, server.name))
+            vaults.lock(server.id)
+            _state.update { it.copy(locked = true, entries = emptyList()) }
+            announcer.announce(text(R.string.vault_locked_now, server.name))
+        }
     }
 
     fun refresh() {
@@ -268,7 +272,7 @@ class RemoteFolderViewModel(application: Application) : AndroidViewModel(applica
         target.parentFile?.mkdirs()
         val tmp = File(target.path + ".part")
         try {
-            tmp.outputStream().use { out -> c.download(entry.path, out) { done, total -> onProgress(done, if (total > 0) total else entry.size) } }
+            c.downloadFile(entry.path, tmp) { done, total -> onProgress(done, if (total > 0) total else entry.size) }
             if (!tmp.renameTo(target)) throw RemoteException(RemoteException.Reason.DENIED, target.path)
         } finally {
             tmp.delete()
@@ -289,13 +293,23 @@ class RemoteFolderViewModel(application: Application) : AndroidViewModel(applica
             }
         }
         val target = cacheFile(server, entry) ?: return announcer.announce(text(R.string.remote_error_protocol))
-        if (upToDate(target, entry)) {
+        // Copie modifiée ailleurs et pas encore renvoyée : c'est elle qu'on rouvre, sans l'écraser.
+        if (container.edited.isChanged(target)) {
             ready(target)
+            return
+        }
+        // Une autre app peut la modifier : surveillée pour proposer de la renvoyer.
+        val watched: (File) -> Unit = { f ->
+            if (use != Use.SHARE) container.edited.watch(f, server.id, entry)
+            ready(f)
+        }
+        if (upToDate(target, entry)) {
+            watched(target)
             return
         }
         transfer(text(R.string.remote_opening, entry.name)) { onProgress ->
             sessions.use(server) { c -> fetchToCache(c, entry, target, onProgress) }
-            ready(target)
+            watched(target)
             null
         }
     }
@@ -367,7 +381,7 @@ class RemoteFolderViewModel(application: Application) : AndroidViewModel(applica
         val res = getApplication<Application>().resources
         transfer(res.getQuantityString(R.plurals.remote_preparing_many, targets.size, targets.size)) { onProgress ->
             targets.zip(files).forEach { (entry, file) ->
-                if (!upToDate(file, entry)) sessions.use(server) { c -> fetchToCache(c, entry, file, onProgress) }
+                if (!upToDate(file, entry) && !container.edited.isChanged(file)) sessions.use(server) { c -> fetchToCache(c, entry, file, onProgress) }
             }
             _state.update { it.copy(selecting = false, selected = emptySet(), sharingMany = files) }
             null
@@ -444,7 +458,7 @@ class RemoteFolderViewModel(application: Application) : AndroidViewModel(applica
             }
         } else {
             container.transfer.writeSafely(dest) { tmp ->
-                tmp.outputStream().use { out -> c.download(entry.path, out) { done, total -> onProgress(done, if (total > 0) total else entry.size) } }
+                c.downloadFile(entry.path, tmp) { done, total -> onProgress(done, if (total > 0) total else entry.size) }
             }
         }
     }
@@ -517,10 +531,8 @@ class RemoteFolderViewModel(application: Application) : AndroidViewModel(applica
             onStart()
             children.forEach { send(c, it, RemoteClient.child(remotePath, it.name), onProgress, retry, onStart) }
         } else {
-            file.inputStream().use { input ->
-                onStart()
-                c.upload(input, file.length(), remotePath) { done, total -> onProgress(done, total) }
-            }
+            onStart()
+            c.uploadFile(file, remotePath) { done, total -> onProgress(done, total) }
         }
     }
 
@@ -640,6 +652,7 @@ fun remoteErrorText(app: Application, e: Throwable, cloud: Boolean = false): Str
             RemoteException.Reason.TLS -> R.string.remote_error_tls
             RemoteException.Reason.PROTOCOL -> R.string.remote_error_protocol
             RemoteException.Reason.CLEARTEXT -> R.string.remote_error_cleartext
+            RemoteException.Reason.KEY -> R.string.remote_error_key
         },
     )
     else -> app.getString(R.string.remote_error_protocol)

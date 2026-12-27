@@ -59,8 +59,9 @@ object DiskLimits {
         var cause: Throwable? = e
         while (cause != null) {
             val m = cause.message.orEmpty()
-            if ("ENOSPC" in m || "No space left" in m) return Reason.NO_SPACE
-            if ("EFBIG" in m || "File too large" in m) return Reason.FILE_TOO_LARGE_FOR_FS
+            // « no space left on device » en minuscules : message de rclone.
+            if ("ENOSPC" in m || m.contains("no space left", ignoreCase = true)) return Reason.NO_SPACE
+            if ("EFBIG" in m || m.contains("file too large", ignoreCase = true)) return Reason.FILE_TOO_LARGE_FOR_FS
             cause = cause.cause
         }
         return null

@@ -1,6 +1,7 @@
 package io.github.thomaszimmer13.xfiles.data.remote
 
 import java.io.Closeable
+import java.io.File
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
@@ -46,7 +47,13 @@ data class RemoteServer(
     val secure: Boolean = true,
     /** SFTP : empreinte de la clé du serveur acceptée la première fois. */
     val hostKey: String = "",
+    /** SFTP : texte de la clé privée (vide : mot de passe seulement), et sa phrase secrète. */
+    val privateKey: String = "",
+    val passphrase: String = "",
 ) {
+    /** Jamais les secrets dans un journal ou un message d'erreur. */
+    override fun toString() = "RemoteServer($id, $protocol, $displayAddress)"
+
     val anonymous: Boolean get() = username.isBlank()
     val displayAddress: String get() = if (protocol.cloud || protocol == Protocol.VAULT || protocol == Protocol.SHIZUKU) host else "${protocol.scheme}://$host" + (if (port != protocol.defaultPort) ":$port" else "") + basePath.let { if (it.isEmpty() || it.startsWith("/")) it else "/$it" }
 }
@@ -61,6 +68,9 @@ class RemoteException(val reason: Reason, message: String? = null, cause: Throwa
 
         /** Connexion non chiffrée demandée vers un serveur hors du réseau local (N-06). */
         CLEARTEXT,
+
+        /** Clé privée SFTP illisible, ou phrase secrète fausse. */
+        KEY,
     }
 }
 
@@ -82,6 +92,51 @@ interface RemoteClient : Closeable {
     fun download(path: String, out: OutputStream, progress: TransferProgress? = null)
 
     fun upload(input: InputStream, size: Long, path: String, progress: TransferProgress? = null)
+
+    /** Télécharge [path] dans [target] (créé ou remplacé). Un compte en ligne écrit directement dedans, sans copie de passage. */
+    fun downloadFile(path: String, target: File, progress: TransferProgress? = null) =
+        target.outputStream().use { download(path, it, progress) }
+
+    /** Envoie [source] vers [path], sans copie de passage. */
+    fun uploadFile(source: File, path: String, progress: TransferProgress? = null) =
+        source.inputStream().use { upload(it, source.length(), path, progress) }
+
+    /** Crée [path] (qui n'existe pas) avec [source] ; en cas d'échec, rien d'incomplet n'y reste. */
+    fun createFile(source: File, path: String, progress: TransferProgress? = null) {
+        try {
+            uploadFile(source, path, progress)
+            val sent = list(parent(path)).firstOrNull { it.path == path }
+            if (sent == null || (sent.size >= 0 && sent.size != source.length())) throw RemoteException(RemoteException.Reason.PROTOCOL, path)
+        } catch (e: Exception) {
+            uninterrupted { delete(path, false) }
+            throw e
+        }
+    }
+
+    /**
+     * Remplace le fichier [path] par [source] sans jamais laisser l'ancien ni le nouveau à moitié écrit : envoi sous
+     * un nom provisoire, vérification de la taille, puis échange des noms. En cas d'échec, l'ancien reste.
+     */
+    fun replaceFile(source: File, path: String, progress: TransferProgress? = null) {
+        val id = java.util.UUID.randomUUID().toString().take(8)
+        val fresh = child(parent(path), ".xfiles-$id-nouveau")
+        val old = child(parent(path), ".xfiles-$id-ancien")
+        createFile(source, fresh, progress)
+        try {
+            rename(path, old)
+        } catch (e: Exception) {
+            uninterrupted { delete(fresh, false) }
+            throw e
+        }
+        try {
+            rename(fresh, path)
+        } catch (e: Exception) {
+            uninterrupted { rename(old, path) }
+            uninterrupted { delete(fresh, false) }
+            throw e
+        }
+        uninterrupted { delete(old, false) }
+    }
 
     fun mkdir(path: String)
 
@@ -126,6 +181,13 @@ interface RemoteClient : Closeable {
             val r = root.canonicalPath
             val p = file.canonicalPath
             return p == r || p.startsWith(r + java.io.File.separator)
+        }
+
+        /** Remise en ordre après un échec : tentée même si le fil a été interrompu (annulation), sans masquer l'erreur. */
+        private fun uninterrupted(block: () -> Unit) {
+            val interrupted = Thread.interrupted()
+            runCatching(block)
+            if (interrupted) Thread.currentThread().interrupt()
         }
 
         /** « /a/b » + « c » → « /a/b/c ». */

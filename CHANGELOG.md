@@ -4,7 +4,14 @@ Les versions suivent la numérotation `majeure.mineure.correctif`.
 
 ## [1.0.1]
 
-Correctifs issus d'un audit complet. Aucune nouvelle fonction ; mise à jour conseillée à tous.
+Correctifs issus d'un audit complet, et quelques nouveautés. Mise à jour conseillée à tous.
+
+### Nouveautés
+- SFTP : connexion par clé privée (OpenSSH, PEM, PuTTY), avec ou sans phrase secrète. La clé est gardée chiffrée sur le téléphone.
+- Un fichier de serveur, de compte ou de coffre modifié dans une autre app : au retour, XFiles propose de l'enregistrer à sa place. Si l'original a changé entre-temps, les deux versions sont gardées.
+- Scanner : si Android ferme XFiles en plein scan, les pages prises sont proposées à la réouverture du scanner (gardées sept jours au plus).
+- Sans TalkBack : un bouton « ⋮ » sur chaque ligne montre toutes ses actions ; toucher le fil d'Ariane remonte vers un dossier parent. TalkBack ne voit pas ces boutons : rien ne change au balayage.
+- Comptes en ligne et coffres : les fichiers passent directement, un transfert ne demande plus le double de place libre.
 
 ### Pertes de données
 - Archives : annuler ou rater l'extraction d'une archive nommée « ...zip » ou « .zip » pouvait effacer le dossier qui la contient. C'est impossible désormais.
@@ -23,7 +30,7 @@ Correctifs issus d'un audit complet. Aucune nouvelle fonction ; mise à jour con
 
 ### Confidentialité
 - Les coffres se ferment vraiment après cinq minutes en arrière-plan.
-- Les photos d'un scan interrompu sont effacées du cache.
+- Les photos d'un scan interrompu ne restent plus dans le cache.
 - WebDAV refuse d'être redirigé vers une adresse non chiffrée ; XFiles refuse mieux qu'une autre app lui fasse ouvrir ses propres fichiers.
 - Composants réseau de rclone mis à jour (Go 1.26.12, x/net, OpenTelemetry) : plus de faille connue.
 

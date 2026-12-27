@@ -178,6 +178,11 @@ class TransferManager(
         return true
     }
 
+    /** Annonce [text] comme un message d'opération, où que l'on soit dans l'app. */
+    fun say(text: String) {
+        _messages.tryEmit(text)
+    }
+
     /** Attend la fin de l'opération en cours, s'il y en a une. */
     suspend fun awaitIdle() {
         _progress.first { it == null }

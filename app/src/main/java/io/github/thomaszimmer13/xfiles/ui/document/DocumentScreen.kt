@@ -71,6 +71,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.input.pointer.pointerInput
+import io.github.thomaszimmer13.xfiles.ui.components.ActionsDropdown
+import io.github.thomaszimmer13.xfiles.ui.components.RowAction
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -480,8 +485,28 @@ private fun annotated(text: String, links: List<DocLink>, linkColor: androidx.co
         }
     }
 
+/** Un paragraphe ; sans TalkBack, un appui long montre ses actions (copier, liens). */
 @Composable
 private fun DocBlockView(
+    block: DocBlock,
+    textStyle: TextStyle,
+    scale: Float,
+    a11y: BlockA11y,
+    focusModifier: Modifier,
+    highlighted: Boolean,
+) {
+    var open by remember { mutableStateOf(false) }
+    // detectTapGestures n'ajoute rien à la sémantique : TalkBack n'annonce pas d'appui long, il a déjà le menu Actions.
+    val longPress = if (a11y.primary != null || a11y.actions.isEmpty()) Modifier
+    else Modifier.pointerInput(block) { detectTapGestures(onLongPress = { open = true }) }
+    Box(longPress) {
+        DocBlockContent(block, textStyle, scale, a11y, focusModifier, highlighted)
+        ActionsDropdown(open, a11y.actions.map { (label, run) -> RowAction(label, run) }) { open = false }
+    }
+}
+
+@Composable
+private fun DocBlockContent(
     block: DocBlock,
     textStyle: TextStyle,
     scale: Float,

@@ -25,7 +25,7 @@ class ServerStore(
     private val mutex = Mutex()
 
     /**
-     * Mots de passe tels que lus dans le fichier : (chiffré, déchiffré ou vide si la clé n'a pas répondu).
+     * Mots de passe et clés tels que lus dans le fichier, par « serveur/champ » : (chiffré, déchiffré ou vide si la clé n'a pas répondu).
      * Un mot de passe inchangé est réécrit tel quel : une panne passagère du Keystore ne l'efface pas (A-08).
      */
     private val sealed = HashMap<String, Pair<String, String>>()
@@ -84,11 +84,12 @@ class ServerStore(
                         port = o.optInt("port"),
                         basePath = o.optString("basePath"),
                         username = o.optString("username"),
-                        password = o.optString("secret").takeIf { it.isNotEmpty() }
-                            ?.let { secret -> decrypt(secret).orEmpty().also { sealed[o.getString("id")] = secret to it } }.orEmpty(),
+                        password = open(o, SECRET),
                         domain = o.optString("domain"),
                         secure = o.optBoolean("secure", true),
                         hostKey = o.optString("hostKey"),
+                        privateKey = open(o, KEY),
+                        passphrase = open(o, PASSPHRASE),
                     )
                 }.getOrNull()
             }
@@ -107,18 +108,31 @@ class ServerStore(
                     .put("port", s.port)
                     .put("basePath", s.basePath)
                     .put("username", s.username)
-                    .put("secret", secretOf(s))
+                    .put(SECRET, seal(s.id, SECRET, s.password))
                     .put("domain", s.domain)
                     .put("secure", s.secure)
-                    .put("hostKey", s.hostKey),
+                    .put("hostKey", s.hostKey)
+                    .put(KEY, seal(s.id, KEY, s.privateKey))
+                    .put(PASSPHRASE, seal(s.id, PASSPHRASE, s.passphrase)),
             )
         }
         io.github.thomaszimmer13.xfiles.data.document.TextFileCodec.writeAtomically(file, array.toString().toByteArray(Charsets.UTF_8))
     }
 
-    private fun secretOf(s: RemoteServer): String {
-        sealed[s.id]?.let { (secret, plain) -> if (plain == s.password) return secret }
-        return if (s.password.isEmpty()) "" else encrypt(s.password)
+    /** Secret [field] de [o], déchiffré ; vide s'il n'y en a pas ou si la clé du téléphone n'a pas répondu. */
+    private fun open(o: JSONObject, field: String): String {
+        val secret = o.optString(field).ifEmpty { return "" }
+        return decrypt(secret).orEmpty().also { sealed[o.getString("id") + "/" + field] = secret to it }
     }
 
+    private fun seal(id: String, field: String, plain: String): String {
+        sealed["$id/$field"]?.let { (secret, known) -> if (known == plain) return secret }
+        return if (plain.isEmpty()) "" else encrypt(plain)
+    }
+
+    private companion object {
+        const val SECRET = "secret"
+        const val KEY = "privateKey"
+        const val PASSPHRASE = "passphrase"
+    }
 }

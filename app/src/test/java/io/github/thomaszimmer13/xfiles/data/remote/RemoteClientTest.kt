@@ -84,6 +84,25 @@ class RemoteClientTest {
         }
     }
 
+    /** Clés de tous les types, avec et sans phrase secrète : fichiers du dossier XFILES_SFTP_KEYS (phrase : « phrase »). */
+    @Test fun sftpWithKeys() {
+        assumeTrue(enabled)
+        val keys = java.io.File(System.getenv("XFILES_SFTP_KEYS") ?: return).listFiles()!!.filter { it.extension != "pub" }
+        assertTrue(keys.isNotEmpty())
+        val known = server(Protocol.SFTP, sftpKey()).copy(password = "")
+        for (key in keys) {
+            val phrase = if ("phrase" in key.name) "phrase" else ""
+            RemoteClient.connect(known.copy(privateKey = key.readText(), passphrase = phrase)).use { c -> assertTrue(key.name, c.isAlive && c.list("/") is List) }
+        }
+        try {
+            // Clé que le serveur ne connaît pas.
+            RemoteClient.connect(known.copy(username = "autre", privateKey = keys.first { "phrase" !in it.name }.readText())).close()
+            fail("clé inconnue acceptée")
+        } catch (e: RemoteException) {
+            assertEquals(RemoteException.Reason.AUTH, e.reason)
+        }
+    }
+
     @Test fun smb() {
         assumeTrue(enabled)
         scenario(server(Protocol.SMB))

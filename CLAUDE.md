@@ -15,7 +15,8 @@ Chaque commit respecte les règles ci-dessous. Une exception doit être justifi�
    - Aucun enfant décoratif ne prend le focus.
 2. **Actions personnalisées.** Toute action sur un élément passe par une `CustomAccessibilityAction` (`customActions` dans `semantics`).
    - Pas de bouton caché, pas d'appui long seul, pas de geste propre à l'app.
-   - L'action est aussi accessible sans TalkBack, par un menu.
+   - L'action est aussi accessible sans TalkBack, par un menu : une seule liste de `RowAction`, donnée à `asCustomActions()`
+     et à `RowMenu` (bouton « ⋮ », dans une ligne en `clearAndSetSemantics` pour que TalkBack ne le voie pas).
    - Toute liste de fichiers du téléphone (Explorer, Récents, Recherche, Favoris, Catégories, et les suivantes)
      propose le même jeu d'actions et la sélection multiple : `FileActions` et `fileRowActions` (`ui/files/`),
      jamais une liste d'actions recopiée à la main. Le garde-fou `FileListActionsTest` vérifie les actions
@@ -45,6 +46,7 @@ Chaque commit respecte les règles ci-dessous. Une exception doit être justifi�
    - Un fichier reçu ou généré s'écrit par `LocalTransfer.writeSafely`, jamais directement sous son vrai nom.
 8. **Entrées externes.** Un `Intent` ou un raccourci n'apporte qu'un chemin de dossier, vérifié par `IncomingFolders.safe`. Il n'apporte jamais une route interne (`xfiles:…`), ni un chemin sous `/data`, `cacheDir` ou `filesDir`.
 9. **Coffres.**
+   - Avant de fermer un coffre, `saveVaultEdits` renvoie ses fichiers modifiés dans une autre app.
    - Rien de déchiffré ne survit à la fermeture.
    - Aucun chemin éphémère (`Ephemeral.isEphemeral`) ne va dans les Récents ni dans les positions de lecture.
 10. **Coroutines.** Toujours relancer `CancellationException`. Pas de `runCatching` qui l'avale.

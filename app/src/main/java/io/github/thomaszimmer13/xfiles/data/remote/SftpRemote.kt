@@ -11,6 +11,9 @@ import net.schmizz.sshj.sftp.Response
 import net.schmizz.sshj.transport.TransportException
 import net.schmizz.sshj.transport.verification.HostKeyVerifier
 import net.schmizz.sshj.userauth.UserAuthException
+import net.schmizz.sshj.userauth.method.AuthPassword
+import net.schmizz.sshj.userauth.method.AuthPublickey
+import net.schmizz.sshj.userauth.password.PasswordUtils
 import java.io.InputStream
 import java.io.OutputStream
 import java.net.ConnectException
@@ -30,6 +33,14 @@ class SftpRemote(server: RemoteServer) : RemoteClient {
     private val root: String
 
     init {
+        // Lue avant de se connecter : une phrase secrète fausse est annoncée comme telle, pas « connexion refusée ».
+        val key = server.privateKey.takeIf { it.isNotEmpty() }?.let {
+            try {
+                SshKeys.load(it, server.passphrase)
+            } catch (e: SshKeys.KeyException) {
+                throw RemoteException(RemoteException.Reason.KEY, e.message, e)
+            }
+        }
         var seen: String? = null
         ssh.addHostKeyVerifier(object : HostKeyVerifier {
             override fun verify(hostname: String, port: Int, key: PublicKey): Boolean {
@@ -59,7 +70,16 @@ class SftpRemote(server: RemoteServer) : RemoteClient {
             throw RemoteException(RemoteException.Reason.UNREACHABLE, e.message, e)
         }
         try {
-            ssh.authPassword(server.username, server.password)
+            when {
+                key == null -> ssh.authPassword(server.username, server.password)
+                // Clé d'abord ; certains serveurs exigent ou acceptent aussi le mot de passe.
+                server.password.isEmpty() -> ssh.authPublickey(server.username, key)
+                else -> ssh.auth(
+                    server.username,
+                    AuthPublickey(key),
+                    AuthPassword(PasswordUtils.createOneOff(server.password.toCharArray())),
+                )
+            }
             sftp = ssh.newSFTPClient()
             root = server.basePath.trim().ifEmpty { sftp.canonicalize(".") }.trimEnd('/')
         } catch (e: UserAuthException) {

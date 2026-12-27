@@ -191,5 +191,7 @@ private fun MainTabs() {
     // Annonces du lecteur (piste suivante, fin de liste…), lues où que l'on soit.
     // Zone d'annonce invisible à l'écran (les messages sont visibles dans le lecteur et le mini-lecteur).
     StatusMessage(playerMessage, Modifier.size(1.dp))
+    // Fichier d'un serveur ou d'un coffre modifié dans une autre app.
+    io.github.thomaszimmer13.xfiles.ui.remote.EditedCopiesDialog()
     }
 }

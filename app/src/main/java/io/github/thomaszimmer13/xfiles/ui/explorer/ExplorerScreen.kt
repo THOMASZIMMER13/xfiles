@@ -50,6 +50,9 @@ import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.HasDefaultViewModelProviderFactory
 import androidx.lifecycle.ViewModel
@@ -332,8 +335,8 @@ internal fun TabStrip(ids: List<Int>, current: Int, label: (Int) -> String, onSe
                 ids.forEachIndexed { i, id ->
                     val selected = id == current
                     val name = label(id)
-                    Box(
-                        contentAlignment = Alignment.Center,
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
                             .heightIn(min = 48.dp)
                             .widthIn(min = 72.dp, max = 200.dp)
@@ -351,7 +354,15 @@ internal fun TabStrip(ids: List<Int>, current: Int, label: (Int) -> String, onSe
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.weight(1f, fill = false),
                         )
+                        // Croix de l'onglet actif, invisible pour TalkBack qui a l'action « Fermer l'onglet ».
+                        if (selected && ids.size > 1) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier.size(48.dp).clearAndSetSemantics { }.clickable { onClose(id) },
+                            ) { Icon(painterResource(R.drawable.ic_close), contentDescription = null, modifier = Modifier.size(18.dp)) }
+                        }
                     }
                 }
             }

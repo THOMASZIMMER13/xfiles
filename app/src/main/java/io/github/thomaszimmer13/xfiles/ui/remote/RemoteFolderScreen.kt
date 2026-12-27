@@ -36,7 +36,6 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -48,6 +47,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.foundation.background
+import io.github.thomaszimmer13.xfiles.ui.components.RowAction
+import io.github.thomaszimmer13.xfiles.ui.components.RowMenu
+import io.github.thomaszimmer13.xfiles.ui.components.asCustomActions
 import io.github.thomaszimmer13.xfiles.ui.components.ToolButton
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -423,6 +425,16 @@ private fun EntryRow(entry: RemoteEntry, focusRequester: FocusRequester?, action
     val openWithLabel = stringResource(R.string.action_open_with)
     val selectLabel = stringResource(R.string.action_select)
     val checkLabel = stringResource(if (selected) R.string.toggle_unselect else R.string.toggle_select)
+    val menu = buildList {
+        add(RowAction(downloadLabel) { actions.download() })
+        actions.openWith?.let { openWith -> add(RowAction(openWithLabel) { openWith() }) }
+        actions.share?.let { share -> add(RowAction(shareLabel) { share() }) }
+        add(RowAction(renameLabel) { actions.rename() })
+        add(RowAction(detailsLabel) { actions.details() })
+        add(RowAction(copyPathLabel) { actions.copyPath() })
+        actions.select?.let { select -> add(RowAction(selectLabel) { select() }) }
+        add(RowAction(deleteLabel) { actions.delete() })
+    }
     Column {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -441,16 +453,7 @@ private fun EntryRow(entry: RemoteEntry, focusRequester: FocusRequester?, action
                         return@clearAndSetSemantics
                     }
                     onClick(label = openLabel) { actions.open(); true }
-                    customActions = buildList {
-                        add(CustomAccessibilityAction(downloadLabel) { actions.download(); true })
-                        actions.openWith?.let { openWith -> add(CustomAccessibilityAction(openWithLabel) { openWith(); true }) }
-                        actions.share?.let { share -> add(CustomAccessibilityAction(shareLabel) { share(); true }) }
-                        add(CustomAccessibilityAction(renameLabel) { actions.rename(); true })
-                        add(CustomAccessibilityAction(detailsLabel) { actions.details(); true })
-                        add(CustomAccessibilityAction(copyPathLabel) { actions.copyPath(); true })
-                        actions.select?.let { select -> add(CustomAccessibilityAction(selectLabel) { select(); true }) }
-                        add(CustomAccessibilityAction(deleteLabel) { actions.delete(); true })
-                    }
+                    customActions = menu.asCustomActions()
                 }
                 .padding(horizontal = 16.dp, vertical = 8.dp),
         ) {
@@ -461,11 +464,12 @@ private fun EntryRow(entry: RemoteEntry, focusRequester: FocusRequester?, action
                 Icon(painterResource(if (entry.isDirectory) R.drawable.ic_tab_explorer else itemIcon(entry.name, false)), contentDescription = null, tint = MaterialTheme.colorScheme.primary)
             }
             Spacer(Modifier.width(16.dp))
-            Column {
+            Column(Modifier.weight(1f)) {
                 Text(entry.name, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 val detail = FileDescriptions.visibleDetail(item)
                 if (detail.isNotEmpty()) Text(detail, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
+            if (!selecting) RowMenu(menu)
         }
         HorizontalDivider(Modifier.padding(start = 56.dp))
     }

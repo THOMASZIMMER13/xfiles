@@ -31,7 +31,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -46,6 +45,9 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
+import io.github.thomaszimmer13.xfiles.ui.components.RowAction
+import io.github.thomaszimmer13.xfiles.ui.components.RowMenu
+import io.github.thomaszimmer13.xfiles.ui.components.asCustomActions
 import io.github.thomaszimmer13.xfiles.R
 import io.github.thomaszimmer13.xfiles.XFilesApplication
 import io.github.thomaszimmer13.xfiles.a11y.DateFormatter
@@ -254,6 +256,7 @@ private fun CheckRow(
         extra,
     ).joinToString(", ")
     val toggleLabel = stringResource(if (checked) R.string.toggle_unselect else R.string.toggle_select)
+    val menu = listOf(RowAction(revealLabel) { onReveal(file.path) })
     Column {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -266,14 +269,14 @@ private fun CheckRow(
                     role = Role.Checkbox
                     toggleableState = ToggleableState(checked)
                     onClick(label = toggleLabel) { onToggle(); true }
-                    customActions = listOf(CustomAccessibilityAction(revealLabel) { onReveal(file.path); true })
+                    customActions = menu.asCustomActions()
                 }
                 .clickable(onClick = onToggle)
                 .padding(horizontal = 16.dp, vertical = 8.dp),
         ) {
             Checkbox(checked = checked, onCheckedChange = null)
             Spacer(Modifier.width(16.dp))
-            Column {
+            Column(Modifier.weight(1f)) {
                 Text(file.name, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Text(
                     listOf(SizeFormatter.short(file.size), DateFormatter.short(file.lastModified), parents.joinToString(" › ")).filter { it.isNotEmpty() }.joinToString(" · "),
@@ -283,6 +286,7 @@ private fun CheckRow(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
+            RowMenu(menu)
         }
         HorizontalDivider(Modifier.padding(start = 56.dp))
     }

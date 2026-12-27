@@ -3,6 +3,8 @@ package io.github.thomaszimmer13.xfiles.ui.remote
 import android.app.Application
 import android.content.ActivityNotFoundException
 import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -58,6 +60,7 @@ import io.github.thomaszimmer13.xfiles.data.remote.RcloneRemote
 import io.github.thomaszimmer13.xfiles.data.remote.HostKeyException
 import io.github.thomaszimmer13.xfiles.data.remote.Protocol
 import io.github.thomaszimmer13.xfiles.data.remote.RemoteServer
+import io.github.thomaszimmer13.xfiles.data.remote.SshKeys
 import io.github.thomaszimmer13.xfiles.ui.components.Announcer
 import io.github.thomaszimmer13.xfiles.ui.components.FocusOnceEffect
 import io.github.thomaszimmer13.xfiles.ui.components.StatusMessage
@@ -84,6 +87,8 @@ data class ServerEditUiState(
     val browserUrl: String? = null,
     /** Espace utilisé et total du compte, après la connexion ou le test. */
     val quota: String? = null,
+    /** Clé privée SFTP choisie : « ssh-ed25519, SHA256:… » ; null tant qu'elle n'a pas pu être lue. */
+    val keyInfo: String? = null,
 )
 
 class ServerEditViewModel(application: Application) : AndroidViewModel(application) {
@@ -104,7 +109,10 @@ class ServerEditViewModel(application: Application) : AndroidViewModel(applicati
         }
         viewModelScope.launch {
             if (container.servers.servers.value.isEmpty()) container.servers.load()
-            container.servers.get(id)?.let { s -> _state.update { it.copy(server = s, isNew = false, cloud = s.protocol.cloud) } }
+            container.servers.get(id)?.let { s ->
+                _state.update { it.copy(server = s, isNew = false, cloud = s.protocol.cloud) }
+                if (s.privateKey.isNotEmpty()) describeKey(s)
+            }
         }
     }
 
@@ -243,6 +251,57 @@ class ServerEditViewModel(application: Application) : AndroidViewModel(applicati
 
     fun update(server: RemoteServer) = _state.update { it.copy(server = server) }
 
+    /** Fichier de clé choisi par l'utilisateur : lu, vérifié, puis gardé chiffré avec le serveur à l'enregistrement. */
+    fun importKey(uri: Uri) {
+        viewModelScope.launch {
+            val text = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                try {
+                    getApplication<Application>().contentResolver.openInputStream(uri)?.use { input ->
+                        val data = ByteArray(SshKeys.MAX_BYTES + 1)
+                        var n = 0
+                        while (n < data.size) n += input.read(data, n, data.size - n).also { if (it < 0) return@use String(data, 0, n) }
+                        null
+                    }
+                } catch (_: java.io.IOException) {
+                    null
+                } catch (_: SecurityException) {
+                    null
+                }
+            }
+            if (text == null) return@launch announcer.announce(text(R.string.server_key_invalid))
+            val server = _state.value.server.copy(privateKey = text)
+            when (val problem = describeKey(server)) {
+                // Clé chiffrée : gardée, la phrase secrète se tape ensuite.
+                null, SshKeys.Problem.PASSPHRASE -> {
+                    _state.update { it.copy(server = it.server.copy(privateKey = text)) }
+                    announcer.announce(if (problem == null) text(R.string.server_key_added) else text(R.string.server_key_needs_passphrase))
+                }
+                SshKeys.Problem.PUBLIC_KEY -> announcer.announce(text(R.string.server_key_public))
+                SshKeys.Problem.NOT_A_KEY -> announcer.announce(text(R.string.server_key_invalid))
+            }
+        }
+    }
+
+    /** Lit la clé de [server] pour l'afficher ; renvoie ce qui l'en empêche, ou null. */
+    private suspend fun describeKey(server: RemoteServer): SshKeys.Problem? {
+        val result = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            try {
+                SshKeys.describe(SshKeys.load(server.privateKey, server.passphrase)) to null
+            } catch (e: SshKeys.KeyException) {
+                null to e.problem
+            }
+        }
+        _state.update { it.copy(keyInfo = result.first) }
+        return result.second
+    }
+
+    fun pickerMissing() = announcer.announce(text(R.string.server_key_no_picker))
+
+    fun removeKey() {
+        _state.update { it.copy(server = it.server.copy(privateKey = "", passphrase = ""), keyInfo = null) }
+        announcer.announce(text(R.string.server_key_removed))
+    }
+
     /** Change de protocole : le port suit, sauf s'il avait été modifié. */
     fun setProtocol(p: Protocol) = _state.update { s ->
         val old = s.server
@@ -255,6 +314,8 @@ class ServerEditViewModel(application: Application) : AndroidViewModel(applicati
         // « https://nas.local/ » ou « smb://nas » collé tel quel : seul le nom d'hôte est gardé.
         val host = s.host.trim().substringAfter("://").substringBefore('/')
         return s.copy(name = s.name.trim().ifEmpty { host }, host = host, port = s.port.takeIf { it in 1..65535 } ?: s.protocol.defaultPort, basePath = s.basePath.trim(), username = s.username.trim())
+            // Une clé ne sert qu'en SFTP : pas de secret gardé pour rien.
+            .let { if (it.protocol == Protocol.SFTP) it else it.copy(privateKey = "", passphrase = "") }
     }
 
     fun test() {
@@ -315,6 +376,7 @@ class ServerEditViewModel(application: Application) : AndroidViewModel(applicati
                 }
             }
             container.servers.delete(id)
+            container.edited.forgetServer(id)
             container.remote.forget(id)
             _state.update { it.copy(saved = true) }
         }
@@ -402,6 +464,7 @@ fun ServerEditScreen(serverId: String?, cloud: Boolean = false, onBack: () -> Un
             Field(stringResource(pathLabel), s.basePath, stringResource(pathHelp), KeyboardType.Uri) { viewModel.update(s.copy(basePath = it)) }
             Field(stringResource(R.string.server_user), s.username, stringResource(R.string.server_user_help)) { viewModel.update(s.copy(username = it)) }
             Field(stringResource(R.string.server_password), s.password, null, KeyboardType.Password, secret = true) { viewModel.update(s.copy(password = it)) }
+            if (s.protocol == Protocol.SFTP) KeyFields(s, state.keyInfo, viewModel)
             if (s.protocol == Protocol.SMB) Field(stringResource(R.string.server_domain), s.domain, stringResource(R.string.server_domain_help)) { viewModel.update(s.copy(domain = it)) }
             if (s.protocol == Protocol.WEBDAV) {
                 Row(
@@ -442,6 +505,35 @@ fun ServerEditScreen(serverId: String?, cloud: Boolean = false, onBack: () -> Un
             confirmButton = { TextButton(onClick = { confirmDelete = false; viewModel.delete() }) { Text(stringResource(if (state.cloud) R.string.cloud_delete else R.string.server_delete)) } },
             dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text(stringResource(R.string.action_cancel)) } },
         )
+    }
+}
+
+/** SFTP : clé privée (facultative), choisie dans un fichier, et sa phrase secrète. */
+@Composable
+private fun KeyFields(s: RemoteServer, info: String?, viewModel: ServerEditViewModel) {
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let(viewModel::importKey) }
+    val hasKey = s.privateKey.isNotEmpty()
+    Text(stringResource(R.string.server_key), style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(start = 16.dp, top = 12.dp).semantics { heading() })
+    Text(
+        when {
+            !hasKey -> stringResource(R.string.server_key_none)
+            info != null -> stringResource(R.string.server_key_known, info)
+            else -> stringResource(R.string.server_key_locked)
+        },
+        style = MaterialTheme.typography.bodyMedium,
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+    )
+    Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        OutlinedButton(
+            onClick = { runCatching { picker.launch(arrayOf("*/*")) }.onFailure { viewModel.pickerMissing() } },
+            modifier = Modifier.fillMaxWidth(),
+        ) { Text(stringResource(if (hasKey) R.string.server_key_change else R.string.server_key_choose)) }
+        if (hasKey) TextButton(onClick = viewModel::removeKey) { Text(stringResource(R.string.server_key_remove)) }
+    }
+    if (hasKey) {
+        Field(stringResource(R.string.server_passphrase), s.passphrase, stringResource(R.string.server_passphrase_help), KeyboardType.Password, secret = true) {
+            viewModel.update(s.copy(passphrase = it))
+        }
     }
 }
 

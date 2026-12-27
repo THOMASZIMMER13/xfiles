@@ -26,7 +26,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
-import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
@@ -78,7 +77,7 @@ fun ItemRow(
                         return@clearAndSetSemantics
                     }
                     if (onClick != null) onClick(label = clickLabel) { onClick(); true }
-                    if (actions.isNotEmpty()) customActions = actions.map { a -> CustomAccessibilityAction(a.label) { a.run(); true } }
+                    if (actions.isNotEmpty()) customActions = actions.asCustomActions()
                 }
                 .then(
                     when {
@@ -96,7 +95,7 @@ fun ItemRow(
                 Icon(painterResource(icon), contentDescription = null, tint = MaterialTheme.colorScheme.primary)
             }
             Spacer(Modifier.width(16.dp))
-            Column {
+            Column(Modifier.weight(1f)) {
                 Text(title, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 if (!detail.isNullOrEmpty()) {
                     Text(
@@ -108,6 +107,7 @@ fun ItemRow(
                     )
                 }
             }
+            if (!checking) RowMenu(actions)
         }
         HorizontalDivider(Modifier.padding(start = 56.dp))
     }

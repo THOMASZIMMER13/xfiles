@@ -57,7 +57,7 @@ class RcloneRemoteTest {
                 "operations/copyfile" -> {
                     assertTrue(input.getBoolean("_async"))
                     assertEquals("doc.txt", input.getString("srcRemote"))
-                    File(input.getString("dstFs"), input.getString("dstRemote")).writeText("contenu")
+                    File(input.getString("dstFs").substringAfterLast(':'), input.getString("dstRemote")).writeText("contenu")
                     JSONObject().put("jobid", 7)
                 }
                 "job/status" -> JSONObject().put("finished", ++polls >= 2).put("success", true)
@@ -72,6 +72,29 @@ class RcloneRemoteTest {
         assertEquals(7L, reported)
         assertTrue(rpc.calls.any { it.first == "core/stats-delete" })
         assertEquals(0, tmp.root.listFiles()!!.size)
+    }
+
+    /** Téléverser ou télécharger un fichier ne crée aucune copie de passage : pas besoin du double de place. */
+    @Test fun filesAreTransferredInPlace() {
+        val work = tmp.newFolder("passage")
+        val file = tmp.newFile("film.mkv").apply { writeText("contenu") }
+        val rpc = FakeRpc { method, _ ->
+            assertEquals(method, 0, work.listFiles()!!.size)
+            when (method) {
+                "operations/copyfile" -> JSONObject().put("jobid", 1)
+                "job/status" -> JSONObject().put("finished", true).put("success", true)
+                else -> JSONObject()
+            }
+        }
+        val remote = RcloneRemote("xfa", rpc, work, pollMs = 1)
+        remote.uploadFile(file, "/Films/film.mkv")
+        remote.downloadFile("/Films/film.mkv", file)
+        val (up, down) = rpc.calls.filter { it.first == "operations/copyfile" }.map { it.second }
+        assertTrue(up.getString("srcFs").endsWith(":" + file.parent) && down.getString("dstFs").endsWith(":" + file.parent))
+        assertEquals("film.mkv", up.getString("srcRemote"))
+        assertEquals("film.mkv", down.getString("dstRemote"))
+        // Sans lui, rclone saute un fichier modifié de même taille.
+        assertTrue(up.getJSONObject("_config").getBoolean("IgnoreTimes") && down.getJSONObject("_config").getBoolean("IgnoreTimes"))
     }
 
     @Test fun cancelledTransferStopsTheJob() {

@@ -29,11 +29,11 @@ class XFilesApplication : Application() {
         container = AppContainer(this)
         // Copies déchiffrées des coffres laissées par un arrêt de l'application.
         // Remplacements interrompus par un arrêt brutal (H-03).
-        val startedAt = System.currentTimeMillis()
         Thread {
             runCatching { container.vaults.purgeCache() }
-            // Photos d'un scan interrompu.
-            runCatching { io.github.thomaszimmer13.xfiles.ui.scanner.ScannerViewModel.purgeOrphans(cacheDir, startedAt) }
+            // Scans interrompus trop anciens ; les photos laissées dans le cache par la 1.0.0.
+            runCatching { container.scans.purge() }
+            runCatching { io.github.thomaszimmer13.xfiles.data.fs.deleteRecursivelyNoFollow(java.io.File(cacheDir, "scan")) }
             runCatching { container.transfer.recover() }
             // Renommages interrompus : les fichiers reprennent leur nom.
             runCatching { container.renameJournal.recover() }
@@ -95,6 +95,9 @@ class AppContainer(application: Application) {
     /** Reconnaissance de texte (images, PDF scannés, scanner). */
     val ocr = io.github.thomaszimmer13.xfiles.data.ocr.OcrService(application, kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default))
 
+    /** Pages d'un scan pas encore enregistré. */
+    val scans = io.github.thomaszimmer13.xfiles.data.ocr.ScanStore(java.io.File(application.noBackupFilesDir, "scans"))
+
     /** Serveurs réseau (SMB, SFTP, FTP, WebDAV) et leurs connexions. */
     val servers = io.github.thomaszimmer13.xfiles.data.remote.ServerStore(application)
     private val remoteScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO)
@@ -112,6 +115,59 @@ class AppContainer(application: Application) {
         onClosing = player::forgetPrivate,
     )
 
+    /** Fichiers distants ouverts, et peut-être modifiés, dans une autre application. */
+    val edited = io.github.thomaszimmer13.xfiles.data.remote.EditedCopies(java.io.File(application.noBackupFilesDir, "copies-ouvertes.json"))
+    private val app = application
+
+    /** À dire au retour dans l'app : ce qu'est devenu un fichier de coffre modifié ailleurs, une fois le coffre refermé. */
+    val editNotice = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
+
+    /** Nom d'une version enregistrée à côté de l'original : « notes (version modifiée).txt ». */
+    fun besideName(name: String): String {
+        val stem = name.substringBeforeLast('.', name).ifEmpty { name }
+        return app.getString(R.string.edited_beside_name, stem) + name.removePrefix(stem)
+    }
+
+    /**
+     * Renvoie dans le coffre [id] ses fichiers modifiés dans une autre app. On n'est pas là pour répondre : ils sont
+     * enregistrés à côté de l'original, jamais à sa place.
+     * @return faux s'il en reste.
+     */
+    suspend fun saveVaultEdits(id: String): Boolean {
+        val server = servers.get(id) ?: return true
+        for (copy in edited.changed().filter { it.serverId == id }) {
+            try {
+                remote.use(server) { c -> edited.save(c, copy, ::besideName, beside = true) }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                return false
+            }
+        }
+        return true
+    }
+
+    /** Ferme les coffres après avoir renvoyé les fichiers modifiés ailleurs ; quelques essais si le réseau manque. */
+    private suspend fun closeVaults() {
+        val names = mutableListOf<String>()
+        val lost = mutableListOf<String>()
+        for (id in vaultKeys.open.value.keys) {
+            if (edited.changed().none { it.serverId == id }) continue
+            val name = servers.get(id)?.name ?: continue
+            var saved = false
+            for (attempt in 0 until 3) {
+                if (attempt > 0) kotlinx.coroutines.delay(20_000)
+                saved = saveVaultEdits(id)
+                if (saved) break
+            }
+            if (saved) names += name else lost += name
+        }
+        vaults.lockAll()
+        // Sans nom de fichier : le coffre est fermé, son contenu ne se dévoile plus.
+        val lines = names.map { app.getString(R.string.vault_edits_saved, it) } + lost.map { app.getString(R.string.vault_edits_lost, it) }
+        if (lines.isNotEmpty()) editNotice.value = lines.joinToString("\n")
+    }
+
     /** Verrouillage de l'app ; après une longue absence, les coffres se referment. */
     val appLock = io.github.thomaszimmer13.xfiles.data.security.AppLock(application) { lockVaultsWhenIdle() }
 
@@ -125,7 +181,7 @@ class AppContainer(application: Application) {
         if (vaultKeys.open.value.isEmpty()) return
         remoteScope.launch {
             transfers.awaitIdle()
-            vaults.lockAll()
+            closeVaults()
         }
     }
 
@@ -141,7 +197,7 @@ class AppContainer(application: Application) {
             kotlinx.coroutines.delay(io.github.thomaszimmer13.xfiles.data.security.AppLock.VAULT_IDLE_MS)
             while (kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { player.isPlayingPrivate() }) kotlinx.coroutines.delay(30_000)
             transfers.awaitIdle()
-            vaults.lockAll()
+            closeVaults()
         }
     }
 

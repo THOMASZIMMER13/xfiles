@@ -204,6 +204,21 @@ fun ScannerScreen(directory: String, onOpen: (String) -> Unit, onBack: () -> Uni
         }
     }
 
+    if (state.resumable > 0) {
+        AlertDialog(
+            onDismissRequest = viewModel::postponeInterrupted,
+            title = { Text(stringResource(R.string.scan_resume_title), modifier = Modifier.semantics { heading() }) },
+            text = { Text(pluralStringResource(R.plurals.scan_resume_message, state.resumable, state.resumable)) },
+            confirmButton = { TextButton(onClick = viewModel::resumeInterrupted) { Text(stringResource(R.string.scan_resume)) } },
+            dismissButton = {
+                Column(horizontalAlignment = Alignment.End) {
+                    TextButton(onClick = viewModel::postponeInterrupted) { Text(stringResource(R.string.edited_later)) }
+                    TextButton(onClick = viewModel::deleteInterrupted) { Text(stringResource(R.string.scan_resume_delete)) }
+                }
+            },
+        )
+    }
+
     if (askLeave) {
         AlertDialog(
             onDismissRequest = { askLeave = false },

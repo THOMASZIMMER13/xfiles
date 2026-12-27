@@ -32,7 +32,6 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.SemanticsPropertyReceiver
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -55,7 +54,10 @@ import io.github.thomaszimmer13.xfiles.ui.storage.categoryLabel
 import io.github.thomaszimmer13.xfiles.data.volumes.StorageLocation
 import io.github.thomaszimmer13.xfiles.ui.browser.Routes
 import io.github.thomaszimmer13.xfiles.ui.components.FocusOnceEffect
+import io.github.thomaszimmer13.xfiles.ui.components.RowAction
+import io.github.thomaszimmer13.xfiles.ui.components.RowMenu
 import io.github.thomaszimmer13.xfiles.ui.components.SectionHeader
+import io.github.thomaszimmer13.xfiles.ui.components.asCustomActions
 import io.github.thomaszimmer13.xfiles.ui.components.StatusMessage
 import io.github.thomaszimmer13.xfiles.ui.components.XFilesTopBar
 
@@ -370,10 +372,10 @@ private fun FavoriteRow(
         semantics = {
             contentDescription = spoken
             if (favorite.exists) onClick(label = openLabel) { onOpen(favorite.path); true }
-            customActions = buildList {
-                if (favorite.exists && openInNewTab != null) add(CustomAccessibilityAction(newTabLabel) { openInNewTab(favorite.path); true })
-                add(CustomAccessibilityAction(removeLabel) { onRemove(favorite); true })
-            }
+        },
+        actions = buildList {
+            if (favorite.exists && openInNewTab != null) add(RowAction(newTabLabel) { openInNewTab(favorite.path) })
+            add(RowAction(removeLabel) { onRemove(favorite) })
         },
     )
 }
@@ -411,8 +413,8 @@ private fun ServerRow(server: io.github.thomaszimmer13.xfiles.data.remote.Remote
         semantics = {
             contentDescription = "${server.name}, $detail"
             onClick(label = openLabel) { open(); true }
-            customActions = listOf(CustomAccessibilityAction(editLabel) { onOpen(io.github.thomaszimmer13.xfiles.ui.browser.Routes.serverEdit(server.id)); true })
         },
+        actions = listOf(RowAction(editLabel) { onOpen(Routes.serverEdit(server.id)) }),
     )
 }
 
@@ -448,11 +450,11 @@ private fun VaultRow(
         semantics = {
             contentDescription = "${vault.name}, $detail"
             onClick(label = openLabel) { go(); true }
-            customActions = buildList {
-                if (open) add(CustomAccessibilityAction(lockLabel) { onLock(); true })
-                if (vault.password.isNotEmpty()) add(CustomAccessibilityAction(bioLabel) { onForgetBio(); true })
-                add(CustomAccessibilityAction(removeLabel) { onRemove(); true })
-            }
+        },
+        actions = buildList {
+            if (open) add(RowAction(lockLabel) { onLock() })
+            if (vault.password.isNotEmpty()) add(RowAction(bioLabel) { onForgetBio() })
+            add(RowAction(removeLabel) { onRemove() })
         },
     )
 }
@@ -487,6 +489,7 @@ private fun RootRow(
     detail: String?,
     focusRequester: FocusRequester?,
     onClick: () -> Unit,
+    actions: List<RowAction> = emptyList(),
     semantics: SemanticsPropertyReceiver.() -> Unit,
 ) {
     Column {
@@ -496,13 +499,16 @@ private fun RootRow(
                 .fillMaxWidth()
                 .heightIn(min = 56.dp)
                 .then(if (focusRequester != null) Modifier.focusRequester(focusRequester).focusable() else Modifier)
-                .clearAndSetSemantics(semantics)
+                .clearAndSetSemantics {
+                    semantics()
+                    if (actions.isNotEmpty()) customActions = actions.asCustomActions()
+                }
                 .clickable(onClick = onClick)
                 .padding(horizontal = 16.dp, vertical = 8.dp),
         ) {
             Icon(painterResource(icon), contentDescription = null, tint = MaterialTheme.colorScheme.primary)
             Spacer(Modifier.width(16.dp))
-            Column {
+            Column(Modifier.weight(1f)) {
                 Text(title, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 if (!detail.isNullOrEmpty()) {
                     Text(
@@ -514,6 +520,7 @@ private fun RootRow(
                     )
                 }
             }
+            RowMenu(actions)
         }
         HorizontalDivider(Modifier.padding(start = 56.dp))
     }

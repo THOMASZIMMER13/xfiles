@@ -96,9 +96,18 @@ class ExplorerRootViewModel(application: Application) : AndroidViewModel(applica
     }
 
     fun lockVault(server: io.github.thomaszimmer13.xfiles.data.remote.RemoteServer) {
-        container.vaults.lock(server.id)
-        announcer.announce(getApplication<Application>().getString(io.github.thomaszimmer13.xfiles.R.string.vault_locked_now, server.name))
+        viewModelScope.launch {
+            if (!savedEdits(server)) return@launch
+            container.vaults.lock(server.id)
+            announcer.announce(getApplication<Application>().getString(io.github.thomaszimmer13.xfiles.R.string.vault_locked_now, server.name))
+        }
     }
+
+    /** Fichiers du coffre modifiés dans une autre app : renvoyés avant la fermeture ; sinon il reste ouvert, et on le dit. */
+    private suspend fun savedEdits(server: io.github.thomaszimmer13.xfiles.data.remote.RemoteServer): Boolean =
+        container.saveVaultEdits(server.id).also { ok ->
+            if (!ok) announcer.announce(getApplication<Application>().getString(io.github.thomaszimmer13.xfiles.R.string.vault_edits_unsaved, server.name))
+        }
 
     fun forgetVaultBio(server: io.github.thomaszimmer13.xfiles.data.remote.RemoteServer) {
         viewModelScope.launch {
@@ -109,6 +118,7 @@ class ExplorerRootViewModel(application: Application) : AndroidViewModel(applica
 
     fun removeVault(server: io.github.thomaszimmer13.xfiles.data.remote.RemoteServer) {
         viewModelScope.launch {
+            if (!savedEdits(server)) return@launch
             container.vaults.remove(server)
             announcer.announce(getApplication<Application>().getString(io.github.thomaszimmer13.xfiles.R.string.vault_removed, server.name))
         }

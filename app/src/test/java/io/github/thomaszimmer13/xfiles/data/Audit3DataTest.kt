@@ -366,15 +366,6 @@ class Audit3DataTest {
         }
         assertTrue(result.exceptionOrNull().toString(), result.exceptionOrNull() is java.io.IOException && "page-1.jpg" in result.exceptionOrNull()!!.message.orEmpty())
     }
-
-    /** Photos d'un scan interrompu : effacées au démarrage suivant ; celles du scan en cours restent (A-22). */
-    @Test fun orphanScansArePurged() {
-        val old = file("scan/1000/page-1.jpg")
-        val current = file("scan/5000/page-1.jpg")
-        io.github.thomaszimmer13.xfiles.ui.scanner.ScannerViewModel.purgeOrphans(tmp.root, 5000)
-        assertFalse(old.exists())
-        assertTrue(current.exists())
-    }
 }
 
 /** Fabrique XML qui, comme celle d'Android, refuse toute option inconnue. */

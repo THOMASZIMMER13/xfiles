@@ -29,7 +29,7 @@ Logiciel libre (GPL-3.0), sans publicité ni pistage.
 - **Reconnaissance de texte** (PaddleOCR, sur le téléphone) et **scanner de documents** guidé à la voix.
 - **Serveurs** :
   - SMB 2/3 (signature, et chiffrement si le serveur le propose) ;
-  - SFTP, avec l'empreinte de la clé vérifiée ;
+  - SFTP, par mot de passe ou clé privée, avec l'empreinte du serveur vérifiée ;
   - WebDAV, avec HTTP en clair limité au réseau local ;
   - FTP et FTPS.
 - **Comptes en ligne** : Drive, OneDrive, Dropbox, Box, pCloud, Yandex, par rclone (connexion dans le navigateur).

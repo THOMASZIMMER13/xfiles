@@ -107,6 +107,13 @@ Notation : **D** = toucher deux fois, **G/D** = balayer à gauche/à droite,
 - [ ] Scanner, caméra refusée deux fois : le bouton « Ouvrir les réglages d'XFiles » ouvre la bonne page ; au retour, la caméra marche.
 - [ ] Un dossier avec « Chapitre 2 » et « Chapitre 10 » : le 2 est lu en premier.
 - [ ] Ajouter deux serveurs de suite sans fermer l'app : les deux sont dans la liste.
+- [ ] SFTP par clé : « Choisir un fichier de clé », puis « Tester la connexion ». Avec une phrase secrète fausse, l'erreur le dit.
+- [ ] Fichier texte d'un serveur : « Ouvrir avec », le modifier et l'enregistrer dans l'autre app, revenir : « Enregistrer les modifications ? ». Enregistrer, puis rouvrir : la modification est là.
+- [ ] Même chose avec un fichier de coffre, puis « Verrouiller » : la version modifiée est dans le coffre.
+- [ ] Scanner : prendre deux pages, fermer XFiles depuis les applications récentes, rouvrir le scanner : « Reprendre le scan interrompu ? ».
+- [ ] TalkBack : balayer une liste de fichiers ; un seul arrêt par ligne, le bouton « ⋮ » n'est jamais lu.
+- [ ] TalkBack désactivé : toucher « ⋮ » sur un fichier, un serveur et un coffre ; le menu montre les mêmes actions.
+- [ ] Compte en ligne : télécharger puis envoyer un gros fichier ; la progression est lue par dizaines.
 
 ## 11. Bilan
 

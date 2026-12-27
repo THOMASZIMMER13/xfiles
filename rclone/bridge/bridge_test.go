@@ -183,6 +183,44 @@ func TestVaultLikeXFiles(t *testing.T) {
 	}
 }
 
+// Fichiers lus et écrits directement à leur place (sans copie de passage) : noms difficiles, aucun fichier en
+// plus dans le dossier, et un fichier modifié sans changer de taille ni de date est bien renvoyé.
+func TestDirectFilesLikeXFiles(t *testing.T) {
+	os.Setenv("TMPDIR", "/tmp")
+	dir := t.TempDir()
+	Init(filepath.Join(dir, "rclone.conf"), filepath.Join(dir, "cache"), "secret")
+	obscured := call(t, "core/obscure", map[string]any{"clear": "mot"})["obscured"].(string)
+	fs := ":crypt,remote='" + filepath.Join(dir, "coffre") + "',password='" + obscured + "':"
+	local := filepath.Join(dir, "Téléphone, à : 100 % ／ d'été")
+	os.MkdirAll(local, 0o755)
+	// « encoding » : celui des noms internes de rclone, pour que chaque nom passe tel quel (‛, ／…).
+	localFs := func(options string) string { return ":local,encoding='Slash,Ctl,Del,Dot'" + options + ":" + local }
+	names := []string{"simple.txt", "à : b, c = d.txt", "a／b＊c？.txt", "a‛b.txt", "a‛／b.txt", "␀␁.txt", " espace fin ", "l'été \"x\".txt", ".xfiles-remplace-1a2b3c4d-n-"}
+	when := time.Now().Add(-time.Hour)
+	for _, name := range names {
+		src := filepath.Join(local, name)
+		for _, content := range []string{"un", "de"} {
+			os.WriteFile(src, []byte(content), 0o644)
+			os.Chtimes(src, when, when)
+			call(t, "operations/copyfile", map[string]any{"srcFs": localFs(""), "srcRemote": name, "dstFs": fs, "dstRemote": "D/x.bin",
+				"_config": map[string]any{"IgnoreTimes": true}})
+			os.Remove(src)
+			call(t, "operations/copyfile", map[string]any{"srcFs": fs, "srcRemote": "D/x.bin", "dstFs": localFs(",no_set_modtime=true"), "dstRemote": name,
+				"_config": map[string]any{"Inplace": true, "IgnoreTimes": true}})
+			got, err := os.ReadFile(src)
+			if err != nil || string(got) != content {
+				entries, _ := os.ReadDir(local)
+				t.Fatalf("%q : %q au lieu de %q (%v) %v", name, got, content, err, entries)
+			}
+		}
+		entries, _ := os.ReadDir(local)
+		if len(entries) != 1 {
+			t.Fatalf("%q : fichiers en trop %v", name, entries)
+		}
+		os.Remove(src)
+	}
+}
+
 // Configuration illisible (abîmée ou mot de passe perdu) : détectée sans passer par rclone, qui
 // demanderait un mot de passe ou quitterait le processus (audit M-08).
 func TestConfigReadable(t *testing.T) {
