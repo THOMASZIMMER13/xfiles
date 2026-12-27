@@ -48,13 +48,18 @@ class FtpRemote(server: RemoteServer) : RemoteClient {
         }
         val user = server.username.ifBlank { "anonymous" }
         val pass = if (server.username.isBlank()) "xfiles@" else server.password
-        if (!ftp.login(user, pass)) {
+        try {
+            if (!ftp.login(user, pass)) throw RemoteException(RemoteException.Reason.AUTH, ftp.replyString)
+            if (ftp is FTPSClient) {
+                ftp.execPBSZ(0)
+                ftp.execPROT("P")
+            }
+        } catch (e: RemoteException) {
             close()
-            throw RemoteException(RemoteException.Reason.AUTH, ftp.replyString)
-        }
-        if (ftp is FTPSClient) {
-            ftp.execPBSZ(0)
-            ftp.execPROT("P")
+            throw e
+        } catch (e: IOException) {
+            close()
+            throw RemoteException(RemoteException.Reason.UNREACHABLE, e.message, e)
         }
         runCatching { ftp.sendCommand("OPTS UTF8 ON") }
         ftp.enterLocalPassiveMode()
@@ -64,12 +69,16 @@ class FtpRemote(server: RemoteServer) : RemoteClient {
     private fun real(path: String) = (root + path).ifEmpty { "/" }
 
     override fun list(path: String): List<RemoteEntry> = wrap {
-        val files: Array<FTPFile> = try {
-            ftp.mlistDir(real(path)) ?: emptyArray()
+        // MLSD, sinon LIST pour les vieux serveurs. Un échec (droits, connexion de données refusée) est une
+        // erreur, jamais un dossier vide : « vide » ferait croire que tout a été téléchargé (audit A-10).
+        val modern = try {
+            ftp.mlistDir(real(path)).takeIf { FTPReply.isPositiveCompletion(ftp.replyCode) }
+        } catch (e: java.net.SocketException) {
+            throw e
         } catch (_: IOException) {
-            emptyArray()
-        }.ifEmpty { if (FTPReply.isPositiveCompletion(ftp.replyCode)) emptyArray() else ftp.listFiles(real(path)) }
-        check(path)
+            null
+        }
+        val files: Array<FTPFile> = modern ?: ftp.listFiles(real(path)).also { if (!FTPReply.isPositiveCompletion(ftp.replyCode)) throw failure(path) }
         files.filter { RemoteClient.safeName(it.name.orEmpty()) != null }.map {
             RemoteEntry(it.name, RemoteClient.child(path, it.name), it.isDirectory, if (it.isDirectory) 0 else it.size.takeIf { s -> s >= 0 } ?: -1L, it.timestamp?.timeInMillis ?: 0L)
         }
@@ -106,11 +115,6 @@ class FtpRemote(server: RemoteServer) : RemoteClient {
     override fun close() {
         runCatching { if (ftp.isConnected) ftp.logout() }
         runCatching { ftp.disconnect() }
-    }
-
-    private fun check(path: String) {
-        val code = ftp.replyCode
-        if (code == 550) throw RemoteException(RemoteException.Reason.NOT_FOUND, path)
     }
 
     private fun failure(path: String): RemoteException {

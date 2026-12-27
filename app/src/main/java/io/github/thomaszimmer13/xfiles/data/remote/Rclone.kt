@@ -38,15 +38,24 @@ class Rclone(context: Context) : RcloneRpc {
         if (ready) return
         dir.mkdirs()
         val cache = File(app.cacheDir, "rclone").apply { mkdirs() }
-        val password = passwordFile.takeIf { it.exists() }?.readText()?.let(SecretBox::decrypt)
-        val usable = password ?: run {
-            // Clé perdue (réinstallation, restauration) : configuration illisible, on repart de zéro
-            // (rclone arrêterait l'application sur un mot de passe faux).
-            configFile.delete()
-            CloudProvider.randomPassword().also { passwordFile.writeText(SecretBox.encrypt(it)) }
+        val usable = storedPassword() ?: run {
+            // Clé perdue (réinstallation, restauration) : on repart de zéro. L'ancien mot de passe est mis de
+            // côté, et le pont fait de même pour la configuration illisible : rien n'est effacé (A-08).
+            if (passwordFile.exists()) passwordFile.renameTo(File(dir, "password.illisible"))
+            CloudProvider.randomPassword().also { io.github.thomaszimmer13.xfiles.data.document.TextFileCodec.writeAtomically(passwordFile, SecretBox.encrypt(it).toByteArray()) }
         }
         configWasReset = Bridge.init(configFile.absolutePath, cache.absolutePath, usable) == Bridge.ConfigUnreadable
         ready = true
+    }
+
+    /** Mot de passe de la configuration ; quelques essais, le Keystore est parfois indisponible un instant. */
+    private fun storedPassword(): String? {
+        if (!passwordFile.exists()) return null
+        repeat(4) { attempt ->
+            if (attempt > 0) Thread.sleep(250)
+            runCatching { passwordFile.readText() }.getOrNull()?.let(SecretBox::decrypt)?.let { return it }
+        }
+        return null
     }
 
     override fun call(method: String, input: JSONObject): JSONObject {

@@ -53,7 +53,9 @@ class SftpRemote(server: RemoteServer) : RemoteClient {
             throw RemoteException(RemoteException.Reason.UNREACHABLE, e.message, e)
         } catch (e: ConnectException) {
             throw RemoteException(RemoteException.Reason.UNREACHABLE, e.message, e)
-        } catch (e: java.net.SocketTimeoutException) {
+        } catch (e: java.io.IOException) {
+            // Délai dépassé, pas de route vers l'hôte…
+            runCatching { ssh.close() }
             throw RemoteException(RemoteException.Reason.UNREACHABLE, e.message, e)
         }
         try {

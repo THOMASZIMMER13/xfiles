@@ -758,6 +758,8 @@
         <item quantity="other">Scanner, %1$d pages</item>
     </plurals>
     <string name="scan_camera_needed">Le scanner a besoin de la caméra. Elle ne sert qu\'ici, et les photos restent sur le téléphone.</string>
+    <string name="scan_camera_blocked">Android ne propose plus d\'autoriser la caméra. Ouvrez les réglages, puis Autorisations, Appareil photo, Autoriser.</string>
+    <string name="scan_open_settings">Ouvrir les réglages d\'XFiles</string>
     <string name="scan_allow_camera">Autoriser la caméra</string>
     <string name="scan_aim">Tenez le téléphone à plat, à une trentaine de centimètres au-dessus de la page.</string>
     <string name="scan_no_text">Aucun texte visible. Visez la page, à une trentaine de centimètres.</string>
@@ -1168,4 +1170,26 @@
     <string name="extract_large_title">Archive très volumineuse</string>
     <string name="extract_large_message">%1$s se décompresse en %2$s à partir de %3$s seulement. Cela peut remplir le téléphone. Extraire quand même ?</string>
     <string name="extract_large_confirm">Extraire quand même</string>
+
+    <!-- Audit de décembre 2026 -->
+    <plurals name="unreadable_folders">
+        <item quantity="one">Attention : %1$d dossier illisible n\'a pas pu être inclus.</item>
+        <item quantity="many">Attention : %1$d dossiers illisibles n\'ont pas pu être inclus.</item>
+        <item quantity="other">Attention : %1$d dossiers illisibles n\'ont pas pu être inclus.</item>
+    </plurals>
+    <plurals name="remote_move_kept">
+        <item quantity="one">%1$d original est resté sur le téléphone : son envoi n\'a pas pu être vérifié, ou il n\'a pas pu être supprimé.</item>
+        <item quantity="many">%1$d originaux sont restés sur le téléphone : leur envoi n\'a pas pu être vérifié, ou ils n\'ont pas pu être supprimés.</item>
+        <item quantity="other">%1$d originaux sont restés sur le téléphone : leur envoi n\'a pas pu être vérifié, ou ils n\'ont pas pu être supprimés.</item>
+    </plurals>
+    <string name="remote_error_no_space">Pas assez d\'espace libre sur le téléphone.</string>
+    <string name="share_too_many">Trop de fichiers : Android ne permet pas d\'en partager plus de %1$d à la fois.</string>
+    <string name="editor_draft_restored">Modifications non enregistrées retrouvées. Enregistrez-les pour les garder.</string>
+    <string name="editor_draft_restored_changed">Modifications non enregistrées retrouvées. Attention : le fichier a changé depuis ; enregistrer remplacera sa nouvelle version.</string>
+    <string name="category_truncated">Seuls les %1$d fichiers les plus récents sont affichés.</string>
+    <plurals name="cleanup_all_copies">
+        <item quantity="one">Attention : toutes les copies de %1$d fichier sont cochées, il n\'en restera aucune.</item>
+        <item quantity="many">Attention : toutes les copies de %1$d fichiers sont cochées, il n\'en restera aucune.</item>
+        <item quantity="other">Attention : toutes les copies de %1$d fichiers sont cochées, il n\'en restera aucune.</item>
+    </plurals>
 </resources>

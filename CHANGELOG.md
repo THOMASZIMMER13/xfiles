@@ -2,6 +2,39 @@
 
 Les versions suivent la numérotation `majeure.mineure.correctif`.
 
+## [1.0.1]
+
+Correctifs issus d'un audit complet. Aucune nouvelle fonction ; mise à jour conseillée à tous.
+
+### Pertes de données
+- Archives : annuler ou rater l'extraction d'une archive nommée « ...zip » ou « .zip » pouvait effacer le dossier qui la contient. C'est impossible désormais.
+- Déplacer et remplacer : l'original n'est supprimé qu'après une copie complète et vérifiée ; un dossier illisible ou une clé débranchée ne passe plus pour un dossier vide.
+- Éditeur de texte : le texte non enregistré survit au changement d'onglet, au verrouillage et au changement de thème ; « Enregistrer » écrit toujours le texte affiché.
+- Renommage par lot interrompu : les fichiers retrouvent leur nom au démarrage suivant.
+- Corbeille : un élément dont la fiche est perdue reste visible et récupérable.
+- Listes de lecture : ajouter un morceau n'efface plus les morceaux absents ni les flux.
+- Scanner : une page illisible fait échouer l'enregistrement, au lieu de manquer dans le PDF.
+
+### Serveurs et comptes en ligne
+- WebDAV : la lecture des dossiers, incompatible avec Android, est corrigée.
+- Les envois et téléchargements continuent quand on quitte le dossier ou l'app, avec Annuler partout ; un envoi raté ne laisse plus de fichier tronqué.
+- FTP et SFTP : une panne est annoncée, au lieu d'un dossier vide.
+- Un fichier de comptes abîmé est mis de côté au lieu d'être effacé.
+
+### Confidentialité
+- Les coffres se ferment vraiment après cinq minutes en arrière-plan.
+- Les photos d'un scan interrompu sont effacées du cache.
+- WebDAV refuse d'être redirigé vers une adresse non chiffrée ; XFiles refuse mieux qu'une autre app lui fasse ouvrir ses propres fichiers.
+- Composants réseau de rclone mis à jour (Go 1.26.12, x/net, OpenTelemetry) : plus de faille connue.
+
+### Au quotidien
+- « Chapitre 2 » vient avant « Chapitre 10 ».
+- Scanner : le deuxième scan d'une même session échouait ; la caméra s'éteint toujours en quittant ; caméra refusée définitivement : un bouton ouvre les réglages.
+- Ajouter un second serveur ou un second coffre dans la même session fonctionne.
+- Partager des milliers de fichiers affiche un message, au lieu de fermer l'app.
+- Lecteur : s'arrête après cinq fichiers illisibles de suite.
+- Les favoris suivent les fichiers renommés ; une date inconnue n'est plus lue « 1970 ».
+
 ## [1.0.0]
 
 Première version publique : un gestionnaire de fichiers pensé d'abord pour TalkBack, dans l'esprit de l'app Fichiers d'iOS.

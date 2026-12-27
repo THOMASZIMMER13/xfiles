@@ -49,7 +49,7 @@ class FileLauncher internal constructor(
     /** Ajoute des fichiers audio ou vidéo à la file de lecture. */
     fun enqueue(paths: List<String>) = player.enqueue(paths)
 
-    internal class Texts(val openWith: String, val share: String, val noApp: String, val failed: String, val wrongType: String)
+    internal class Texts(val openWith: String, val share: String, val noApp: String, val failed: String, val wrongType: String, val tooMany: String)
 
     fun open(path: String, name: String, isDirectory: Boolean) {
         val pick = incoming.current.value as? IncomingRequest.Pick
@@ -114,6 +114,7 @@ class FileLauncher internal constructor(
             FileOpener.Result.OK -> Unit
             FileOpener.Result.NO_APP -> onProblem(texts.noApp)
             FileOpener.Result.FAILED -> onProblem(texts.failed)
+            FileOpener.Result.TOO_MANY -> onProblem(texts.tooMany)
         }
     }
 }
@@ -134,6 +135,7 @@ fun rememberFileLauncher(onRoute: (String) -> Unit, onProblem: (String) -> Unit)
         noApp = stringResource(R.string.open_no_app),
         failed = stringResource(R.string.open_failed),
         wrongType = stringResource(R.string.pick_wrong_type),
+        tooMany = stringResource(R.string.share_too_many, FileOpener.MAX_SHARED),
     )
     val documents = remember(context) {
         (context.applicationContext as XFilesApplication).container.preferences.builtinDocuments

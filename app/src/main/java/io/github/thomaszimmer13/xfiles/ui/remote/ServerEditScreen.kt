@@ -108,6 +108,17 @@ class ServerEditViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
+    /**
+     * Écran quitté : l'état est remis à neuf. Il vit aussi longtemps que l'app ; sans cela, l'ajout d'un
+     * deuxième serveur retrouvait le premier « enregistré » et se refermait aussitôt (audit A-18).
+     */
+    fun leave() {
+        // Connexion d'un compte en cours dans le navigateur : elle finira et enregistrera ce compte.
+        if (_state.value.connecting) return
+        loaded = false
+        _state.value = ServerEditUiState()
+    }
+
     /** Service du compte en ligne (avant la première connexion). */
     fun setProvider(p: CloudProvider) = _state.update { it.copy(server = it.server.copy(host = p.type)) }
 
@@ -241,7 +252,9 @@ class ServerEditViewModel(application: Application) : AndroidViewModel(applicati
     private fun normalized(): RemoteServer {
         val s = _state.value.server
         if (s.protocol.cloud) return s.copy(name = s.name.trim().ifEmpty { CloudProvider.of(s.host)?.let { text(it.label) }.orEmpty() })
-        return s.copy(name = s.name.trim().ifEmpty { s.host.trim() }, host = s.host.trim().removePrefix("${s.protocol.scheme}://").trimEnd('/'), basePath = s.basePath.trim(), username = s.username.trim())
+        // « https://nas.local/ » ou « smb://nas » collé tel quel : seul le nom d'hôte est gardé.
+        val host = s.host.trim().substringAfter("://").substringBefore('/')
+        return s.copy(name = s.name.trim().ifEmpty { host }, host = host, port = s.port.takeIf { it in 1..65535 } ?: s.protocol.defaultPort, basePath = s.basePath.trim(), username = s.username.trim())
     }
 
     fun test() {
@@ -320,7 +333,12 @@ fun ServerEditScreen(serverId: String?, cloud: Boolean = false, onBack: () -> Un
     val titleFocus = remember { FocusRequester() }
     FocusOnceEffect(ready = true) { titleFocus.requestFocus() }
     var confirmDelete by remember { mutableStateOf(false) }
-    LaunchedEffect(state.saved) { if (state.saved) onBack() }
+    fun close() {
+        onBack()
+        viewModel.leave()
+    }
+    LaunchedEffect(state.saved) { if (state.saved) close() }
+    androidx.activity.compose.BackHandler(enabled = io.github.thomaszimmer13.xfiles.ui.explorer.LocalPaneActions.current.isActive) { close() }
 
     val context = LocalContext.current
     LaunchedEffect(state.browserUrl) {
@@ -341,7 +359,7 @@ fun ServerEditScreen(serverId: String?, cloud: Boolean = false, onBack: () -> Un
         else -> R.string.server_edit
     }
     Column(Modifier.fillMaxSize()) {
-        XFilesTopBar(title = stringResource(title), onBack = onBack, titleFocus = titleFocus)
+        XFilesTopBar(title = stringResource(title), onBack = ::close, titleFocus = titleFocus)
         StatusMessage(announcement)
         if (state.cloud) {
             CloudFields(state, viewModel, onDelete = { confirmDelete = true })
@@ -367,7 +385,10 @@ fun ServerEditScreen(serverId: String?, cloud: Boolean = false, onBack: () -> Un
             }
             Field(stringResource(R.string.server_name), s.name, stringResource(R.string.server_name_help)) { viewModel.update(s.copy(name = it)) }
             Field(stringResource(R.string.server_host), s.host, stringResource(R.string.server_host_help), KeyboardType.Uri) { viewModel.update(s.copy(host = it)) }
-            Field(stringResource(R.string.server_port), s.port.toString(), null, KeyboardType.Number) { v -> v.filter(Char::isDigit).take(5).toIntOrNull()?.let { viewModel.update(s.copy(port = it)) } }
+            Field(stringResource(R.string.server_port), if (s.port == 0) "" else s.port.toString(), null, KeyboardType.Number) { v ->
+                // Champ vidé : 0, remplacé par le port habituel du protocole à l'enregistrement.
+                viewModel.update(s.copy(port = v.filter(Char::isDigit).take(5).toIntOrNull() ?: 0))
+            }
             val pathLabel = when (s.protocol) {
                 Protocol.SMB -> R.string.server_share
                 Protocol.WEBDAV -> R.string.server_dav_path

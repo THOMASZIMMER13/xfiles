@@ -58,7 +58,7 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
     private var cooldownUntil = 0L
     /** Après une photo, il faut que le cadre change (page tournée) avant la photo automatique suivante. */
     private var needsChange = false
-    private val workDir = File(application.cacheDir, "scan/${System.currentTimeMillis()}").apply { mkdirs() }
+    private val workDir = File(application.cacheDir, "$SCAN_DIR/${System.currentTimeMillis()}").apply { mkdirs() }
 
     /** Demandé par l'écran quand la capture automatique décide de prendre la photo. */
     var onAutoCapture: (() -> Unit)? = null
@@ -133,7 +133,7 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch {
             try {
                 val number = _state.value.pages.size + 1
-                val file = File(workDir, "page-$number.jpg")
+                val file = pageFile(number)
                 withContext(Dispatchers.IO) { file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, 85, it) } }
                 val page = ocr.recognize(bitmap)
                 val scanned = ScannedPage(file, bitmap.width, bitmap.height, page.lines, page.paragraphs)
@@ -146,8 +146,10 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (_: Exception) {
-                _state.update { it.copy(processing = false) }
-                announcer.announce(app.getString(R.string.ocr_failed))
+                recognitionFailed()
+            } catch (_: OutOfMemoryError) {
+                // Mémoire insuffisante : les pages déjà prises sont gardées, l'application ne s'arrête pas.
+                recognitionFailed()
             } finally {
                 bitmap.recycle()
                 cooldownUntil = System.currentTimeMillis() + COOLDOWN_MS
@@ -156,6 +158,17 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
             }
         }
     }
+
+    private fun recognitionFailed() {
+        _state.update { it.copy(processing = false) }
+        announcer.announce(getApplication<Application>().getString(R.string.ocr_failed))
+    }
+
+    /**
+     * Image de la page [number]. Le dossier est recréé au besoin : il est effacé après chaque enregistrement,
+     * et le scan suivant de la même session échouait sinon à chaque photo (audit A-15).
+     */
+    internal fun pageFile(number: Int): File = File(workDir.apply { mkdirs() }, "page-$number.jpg")
 
     fun captureFailed() = announcer.announce(getApplication<Application>().getString(R.string.scan_capture_failed))
 
@@ -183,9 +196,16 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
                     var f = File(dir, "$name.pdf")
                     var n = 2
                     while (f.exists()) f = File(dir, "$name ($n).pdf").also { n++ }
-                    val ok = runCatching { ScanPdf.write(app, pages, f, name) }.isSuccess
+                    // Nom provisoire puis renommage : jamais de PDF tronqué sous son vrai nom (audit A-22).
+                    val ok = try {
+                        container.transfer.writeSafely(f) { tmp -> ScanPdf.write(app, pages, tmp, name) }
+                        true
+                    } catch (_: Exception) {
+                        false
+                    } catch (_: OutOfMemoryError) {
+                        false
+                    }
                     if (ok) return@withContext f
-                    f.delete()
                 }
                 null
             }
@@ -193,7 +213,7 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
                 // Le lecteur ouvrira tout de suite le texte reconnu, sans relire le PDF.
                 withContext(Dispatchers.IO) {
                     ocr.store(target, pages.map { it.paragraphs })
-                    workDir.deleteRecursively()
+                    io.github.thomaszimmer13.xfiles.data.fs.deleteRecursivelyNoFollow(workDir)
                 }
                 container.feedback.success()
                 announcer.announce(app.resources.getQuantityString(R.plurals.scan_saved, pages.size, target.name, pages.size))
@@ -214,12 +234,23 @@ class ScannerViewModel(application: Application) : AndroidViewModel(application)
     fun consumeSaved() = _state.update { it.copy(saved = null) }
 
     override fun onCleared() {
-        workDir.deleteRecursively()
+        io.github.thomaszimmer13.xfiles.data.fs.deleteRecursivelyNoFollow(workDir)
     }
 
     companion object {
         private const val SPEAK_INTERVAL_MS = 2_500L
         private const val COOLDOWN_MS = 3_000L
+        private const val SCAN_DIR = "scan"
+
+        /**
+         * Efface les photos laissées par un arrêt brutal : ce sont des documents personnels, rien ne les
+         * effaçait (audit A-22). Les dossiers créés depuis [startedAt] sont ceux d'un scan en cours.
+         */
+        fun purgeOrphans(cacheDir: File, startedAt: Long) {
+            File(cacheDir, SCAN_DIR).listFiles().orEmpty()
+                .filter { (it.name.toLongOrNull() ?: 0L) < startedAt }
+                .forEach { io.github.thomaszimmer13.xfiles.data.fs.deleteRecursivelyNoFollow(it) }
+        }
 
         fun guidanceText(g: Guidance): Int = when (g) {
             Guidance.NO_TEXT -> R.string.scan_no_text

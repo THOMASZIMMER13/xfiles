@@ -116,6 +116,7 @@ class CategoryViewModel(application: Application) : AndroidViewModel(application
                     .map { describe(it, roots) }
             }
             _state.update { it.copy(entries = entries, loading = false) }
+            if (entries.size >= Categories.MAX_LISTED) announcer.announce(getApplication<Application>().getString(R.string.category_truncated, Categories.MAX_LISTED))
         }
     }
 }

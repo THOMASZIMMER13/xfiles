@@ -328,7 +328,7 @@ fun RecentsScreen(
     fun Row(file: RecentFile, index: Int, count: Int) {
         val item = file.item
         val where = file.parents.joinToString(", ")
-        val date = file.openedAt?.let { DateFormatter.spoken(it, verb = "ouvert") } ?: DateFormatter.spoken(item.lastModified)
+        val date = file.openedAt?.let { DateFormatter.spoken(it, verb = "ouvert") } ?: item.lastModified.takeIf { it > 0 }?.let { DateFormatter.spoken(it) }
         val spoken = listOfNotNull(
             item.name,
             FileTypeDescriber.describe(item.name, false),

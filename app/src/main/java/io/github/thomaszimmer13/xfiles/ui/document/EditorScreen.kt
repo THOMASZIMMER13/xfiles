@@ -72,11 +72,44 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
     val state: StateFlow<EditorUiState> = _state.asStateFlow()
     val announcer = Announcer(viewModelScope)
 
+    private val drafts = container.drafts
+
+    /** Texte en cours, repris quand le champ est recréé (changement d'onglet, verrouillage, thème sombre). */
+    private var draft: String? = null
+    var cursor = 0
+        private set
+    private var stamp = 0L
+
+    /** Texte à montrer dans le champ : celui en cours, sinon celui du fichier. */
+    fun currentText(): String = draft ?: _state.value.content?.text.orEmpty()
+
+    /**
+     * Le champ de saisie va disparaître : sans cela, tout ce qui n'était pas enregistré était perdu, et
+     * « Enregistrer » réécrivait l'ancien texte (audit A-17).
+     */
+    fun keepDraft(text: String, cursor: Int) {
+        val s = _state.value
+        if (!s.dirty || s.content == null) return
+        draft = text
+        this.cursor = cursor
+        runCatching { drafts.keep(s.path, io.github.thomaszimmer13.xfiles.data.document.TextDrafts.Draft(text, stamp)) }
+    }
+
+    /** « Ne pas enregistrer » : plus aucune trace du texte tapé. */
+    fun discard() {
+        drafts.forget(_state.value.path)
+        draft = null
+        _state.value = EditorUiState()
+    }
+
     fun load(path: String) {
         if (_state.value.path == path && _state.value.dirty) return
         _state.value = EditorUiState(path = path)
+        draft = null
+        cursor = 0
         viewModelScope.launch {
             val file = File(path)
+            stamp = withContext(Dispatchers.IO) { file.lastModified() }
             val content = try {
                 withContext(Dispatchers.IO) { TextFileCodec.read(file) }
             } catch (_: TextFileCodec.TooBig) {
@@ -88,6 +121,15 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
             } catch (_: Exception) {
                 return@launch _state.update { it.copy(loading = false, problem = EditorProblem.UNREADABLE) }
             }
+            // Texte non enregistré d'une séance précédente (app arrêtée par Android).
+            val kept = withContext(Dispatchers.IO) { runCatching { drafts.find(path) }.getOrNull() }
+            if (kept != null && kept.text != content.text) {
+                draft = kept.text
+                _state.update { it.copy(loading = false, content = content, dirty = true) }
+                announcer.announce(getApplication<Application>().getString(if (kept.stamp == stamp) R.string.editor_draft_restored else R.string.editor_draft_restored_changed))
+                return@launch
+            }
+            if (kept != null) withContext(Dispatchers.IO) { drafts.forget(path) }
             _state.update { it.copy(loading = false, content = content) }
         }
     }
@@ -108,9 +150,12 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
                 val changedEncoding = withContext(Dispatchers.IO) {
                     val (bytes, changed) = TextFileCodec.encode(text, content.format)
                     TextFileCodec.writeAtomically(File(s.path), bytes)
+                    drafts.forget(s.path)
+                    stamp = File(s.path).lastModified()
                     changed
                 }
                 val format = if (changedEncoding) content.format.copy(charset = Charsets.UTF_8, bom = false) else content.format
+                draft = null
                 _state.update { it.copy(saving = false, dirty = false, content = EditableText(text, format)) }
                 container.feedback.success()
                 announcer.announce(app.getString(if (changedEncoding) R.string.editor_saved_utf8 else R.string.editor_saved))
@@ -145,7 +190,11 @@ fun EditorScreen(path: String, onBack: () -> Unit, viewModel: EditorViewModel = 
     fun leave() {
         if (state.dirty) askLeave = true else onBack()
     }
-    BackHandler(enabled = state.dirty) { askLeave = true }
+    BackHandler(enabled = state.dirty && io.github.thomaszimmer13.xfiles.ui.explorer.LocalPaneActions.current.isActive) { askLeave = true }
+    // Texte gardé quand l'écran disparaît ou que l'app passe en arrière-plan.
+    fun keep() = editor[0]?.let { viewModel.keepDraft(it.text.toString(), it.selectionStart.coerceAtLeast(0)) }
+    androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_STOP) { keep() }
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { keep() } }
 
     val title = stringResource(R.string.editor_title, file.name)
     Column(Modifier.fillMaxSize()) {
@@ -184,7 +233,8 @@ fun EditorScreen(path: String, onBack: () -> Unit, viewModel: EditorViewModel = 
                             background = null
                             hint = label
                             contentDescription = null
-                            setText(content.text)
+                            setText(viewModel.currentText())
+                            setSelection(viewModel.cursor.coerceIn(0, text.length))
                             addTextChangedListener(object : TextWatcher {
                                 override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
                                 override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
@@ -230,7 +280,12 @@ fun EditorScreen(path: String, onBack: () -> Unit, viewModel: EditorViewModel = 
             },
             dismissButton = {
                 Column(horizontalAlignment = androidx.compose.ui.Alignment.End) {
-                    TextButton(onClick = { askLeave = false; onBack() }) { Text(stringResource(R.string.editor_discard)) }
+                    TextButton(onClick = {
+                        askLeave = false
+                        editor[0] = null
+                        viewModel.discard()
+                        onBack()
+                    }) { Text(stringResource(R.string.editor_discard)) }
                     TextButton(onClick = { askLeave = false }) { Text(stringResource(R.string.action_cancel)) }
                 }
             },

@@ -21,4 +21,10 @@ interface IFileService {
     void delete(String path) = 6;
 
     boolean exists(String path) = 7;
+
+    /**
+     * Même liste que list, lue dans un tube : une réponse directe est limitée à 1 Mo, dépassée par un dossier
+     * de quelques milliers de fichiers (photos de WhatsApp).
+     */
+    ParcelFileDescriptor listStream(String path) = 8;
 }

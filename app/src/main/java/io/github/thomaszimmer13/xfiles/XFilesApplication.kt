@@ -29,13 +29,21 @@ class XFilesApplication : Application() {
         container = AppContainer(this)
         // Copies déchiffrées des coffres laissées par un arrêt de l'application.
         // Remplacements interrompus par un arrêt brutal (H-03).
+        val startedAt = System.currentTimeMillis()
         Thread {
             runCatching { container.vaults.purgeCache() }
+            // Photos d'un scan interrompu.
+            runCatching { io.github.thomaszimmer13.xfiles.ui.scanner.ScannerViewModel.purgeOrphans(cacheDir, startedAt) }
             runCatching { container.transfer.recover() }
+            // Renommages interrompus : les fichiers reprennent leur nom.
+            runCatching { container.renameJournal.recover() }
         }.start()
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
             override fun onActivityStarted(activity: Activity) {
-                if (startedActivities++ == 0) container.appLock.onForeground()
+                if (startedActivities++ == 0) {
+                    container.cancelIdleLock()
+                    container.appLock.onForeground()
+                }
                 isInForeground = true
             }
 
@@ -43,7 +51,10 @@ class XFilesApplication : Application() {
                 startedActivities--
                 isInForeground = startedActivities > 0
                 // Rotation : pas une sortie de l'application.
-                if (startedActivities == 0 && !activity.isChangingConfigurations) container.appLock.onBackground()
+                if (startedActivities == 0 && !activity.isChangingConfigurations) {
+                    container.appLock.onBackground()
+                    container.scheduleIdleLock()
+                }
             }
 
             override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) = Unit
@@ -61,7 +72,8 @@ class AppContainer(application: Application) {
     val preferences = PreferencesRepository(application)
 
     /** Pour l'instant une seule source ; un routeur choisira plus tard selon le chemin (Shizuku…). */
-    val fileSource: FileSource = LocalFileSource()
+    val renameJournal = io.github.thomaszimmer13.xfiles.data.rename.RenameJournal(java.io.File(application.filesDir, "renommages.txt"))
+    val fileSource: FileSource = LocalFileSource(renameJournal)
 
     /** Corbeille du stockage local, une par volume. */
     val trash = LocalTrash({ volumeRepository.volumeRoots().map { it.second } })
@@ -95,16 +107,55 @@ class AppContainer(application: Application) {
     val remote = io.github.thomaszimmer13.xfiles.data.remote.RemoteSessions(remoteScope, rclone, vaultKeys::get, shizuku::files)
 
     /** Coffres chiffrés (rclone crypt). */
-    val vaults = io.github.thomaszimmer13.xfiles.data.vault.Vaults(application, rclone, servers, remote, vaultKeys) {
-        remoteScope.launch { preferences.forgetEphemeral() }
-    }
+    val vaults = io.github.thomaszimmer13.xfiles.data.vault.Vaults(application, rclone, servers, remote, vaultKeys,
+        onLocked = { remoteScope.launch { preferences.forgetEphemeral() } },
+        onClosing = player::forgetPrivate,
+    )
 
     /** Verrouillage de l'app ; après une longue absence, les coffres se referment. */
-    val appLock = io.github.thomaszimmer13.xfiles.data.security.AppLock(application) { vaults.lockAll() }
+    val appLock = io.github.thomaszimmer13.xfiles.data.security.AppLock(application) { lockVaultsWhenIdle() }
+
+    private var idleLock: kotlinx.coroutines.Job? = null
+
+    /**
+     * Coffres refermés hors du fil principal, une fois finie l'opération en cours : fermer pendant un envoi vers
+     * un coffre l'interromprait. L'app, elle, est déjà verrouillée si ce réglage est actif.
+     */
+    private fun lockVaultsWhenIdle() {
+        if (vaultKeys.open.value.isEmpty()) return
+        remoteScope.launch {
+            transfers.awaitIdle()
+            vaults.lockAll()
+        }
+    }
+
+    /**
+     * Sortie de l'app : les coffres se referment vraiment au bout de cinq minutes, sans attendre le retour
+     * (les copies déchiffrées restaient sinon sur le téléphone tant qu'on ne revenait pas, audit A-21).
+     * Écouter un média de coffre, écran éteint, repousse la fermeture.
+     */
+    fun scheduleIdleLock() {
+        idleLock?.cancel()
+        if (vaultKeys.open.value.isEmpty()) return
+        idleLock = remoteScope.launch {
+            kotlinx.coroutines.delay(io.github.thomaszimmer13.xfiles.data.security.AppLock.VAULT_IDLE_MS)
+            while (kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { player.isPlayingPrivate() }) kotlinx.coroutines.delay(30_000)
+            transfers.awaitIdle()
+            vaults.lockAll()
+        }
+    }
+
+    fun cancelIdleLock() {
+        idleLock?.cancel()
+        idleLock = null
+    }
 
     /** Éléments choisis pour le renommage par lot. */
     val pendingRename = io.github.thomaszimmer13.xfiles.ui.rename.PendingRename()
 
     /** Partage vers XFiles, choix d'un fichier pour une autre app, raccourci vers un dossier. */
     val incoming = IncomingRequests()
+
+    /** Textes tapés dans l'éditeur et pas encore enregistrés. */
+    val drafts = io.github.thomaszimmer13.xfiles.data.document.TextDrafts(java.io.File(application.filesDir, "brouillons"), application.cacheDir)
 }

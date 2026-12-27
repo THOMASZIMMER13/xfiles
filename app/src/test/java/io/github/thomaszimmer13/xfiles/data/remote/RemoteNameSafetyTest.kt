@@ -1,5 +1,6 @@
 package io.github.thomaszimmer13.xfiles.data.remote
 
+import android.os.ParcelFileDescriptor
 import io.github.thomaszimmer13.xfiles.data.shizuku.FileService
 import io.github.thomaszimmer13.xfiles.data.shizuku.IFileService
 import io.github.thomaszimmer13.xfiles.data.shizuku.ShizukuRemote
@@ -75,6 +76,10 @@ class RemoteNameSafetyTest {
                 val a = JSONArray()
                 (traps + "com.exemple").forEach { a.put(JSONObject().put("n", it).put("d", true).put("s", 0).put("m", 1)) }
                 return a.toString()
+            }
+            override fun listStream(path: String): ParcelFileDescriptor {
+                val file = java.io.File.createTempFile("liste", null).apply { writeText(list(path)); deleteOnExit() }
+                return ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
             }
             override fun openRead(path: String) = throw IllegalStateException(FileService.DENIED)
             override fun openWrite(path: String) = throw IllegalStateException(FileService.DENIED)

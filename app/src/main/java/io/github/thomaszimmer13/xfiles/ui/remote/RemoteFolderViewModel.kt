@@ -1,6 +1,6 @@
 package io.github.thomaszimmer13.xfiles.ui.remote
 
-import io.github.thomaszimmer13.xfiles.data.fs.childrenNoLinks
+import io.github.thomaszimmer13.xfiles.data.fs.childrenNoLinksOrThrow
 import io.github.thomaszimmer13.xfiles.data.fs.deleteRecursivelyNoFollow
 import android.app.Application
 import android.os.Environment
@@ -13,23 +13,25 @@ import io.github.thomaszimmer13.xfiles.data.remote.RemoteClient
 import io.github.thomaszimmer13.xfiles.data.remote.RemoteEntry
 import io.github.thomaszimmer13.xfiles.data.remote.RemoteException
 import io.github.thomaszimmer13.xfiles.data.remote.RemoteServer
+import io.github.thomaszimmer13.xfiles.data.transfer.DiskLimits
+import io.github.thomaszimmer13.xfiles.domain.FileSorter
 import io.github.thomaszimmer13.xfiles.domain.NameValidator
 import io.github.thomaszimmer13.xfiles.ui.components.Announcer
 import io.github.thomaszimmer13.xfiles.ui.explorer.FocusRequest
 import io.github.thomaszimmer13.xfiles.ui.explorer.neighborFocus
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import java.text.Collator
 import java.util.Locale
-
-/** Transfert en cours : libellé (« Téléchargement de rapport.pdf ») et avancement (null : inconnu). */
-data class RemoteTransfer(val label: String, val fraction: Float?)
 
 data class RemoteFolderUiState(
     val server: RemoteServer? = null,
@@ -37,7 +39,6 @@ data class RemoteFolderUiState(
     val entries: List<RemoteEntry> = emptyList(),
     val loading: Boolean = true,
     val error: String? = null,
-    val transfer: RemoteTransfer? = null,
     /** Clé SFTP à accepter (première connexion) ou changée (danger). */
     val hostKey: HostKeyException? = null,
     /** Fichier téléchargé dans le cache, à ouvrir. */
@@ -67,7 +68,10 @@ class RemoteFolderViewModel(application: Application) : AndroidViewModel(applica
     private val _state = MutableStateFlow(RemoteFolderUiState())
     val state: StateFlow<RemoteFolderUiState> = _state.asStateFlow()
     val announcer = Announcer(viewModelScope)
-    private var transferJob: Job? = null
+    private val transfers = container.transfers
+
+    /** Vrai pendant un transfert lancé d'ici (interrompu si le coffre se referme). */
+    @Volatile private var ownTransfer = false
     private val collator = Collator.getInstance(Locale.FRENCH).apply { strength = Collator.SECONDARY }
 
     private fun text(id: Int, vararg args: Any) = getApplication<Application>().getString(id, *args)
@@ -81,7 +85,7 @@ class RemoteFolderViewModel(application: Application) : AndroidViewModel(applica
             container.vaultKeys.open.collect { open ->
                 val server = _state.value.server ?: return@collect
                 if (server.protocol == io.github.thomaszimmer13.xfiles.data.remote.Protocol.VAULT && server.id !in open && !_state.value.locked && !_state.value.unlocking) {
-                    transferJob?.cancel()
+                    stopOwnTransfer()
                     _state.update { it.copy(locked = true, entries = emptyList(), loading = false, error = null) }
                 }
             }
@@ -174,7 +178,7 @@ class RemoteFolderViewModel(application: Application) : AndroidViewModel(applica
 
     fun lockVault() {
         val server = _state.value.server ?: return
-        transferJob?.cancel()
+        stopOwnTransfer()
         vaults.lock(server.id)
         _state.update { it.copy(locked = true, entries = emptyList()) }
         announcer.announce(text(R.string.vault_locked_now, server.name))
@@ -184,16 +188,27 @@ class RemoteFolderViewModel(application: Application) : AndroidViewModel(applica
         viewModelScope.launch { reload() }
     }
 
+    /** Retour sur un dossier déjà affiché : relu en silence, sans perdre le focus ni annoncer une panne. */
+    fun refreshQuietly() {
+        val s = _state.value
+        if (s.locked || s.loading || s.server == null) return
+        viewModelScope.launch { reload(quiet = true) }
+    }
+
     /** Relit le dossier ; vrai si la liste a pu être chargée. */
-    private suspend fun reload(): Boolean {
+    private suspend fun reload(quiet: Boolean = false): Boolean {
         val server = _state.value.server ?: return false
         val path = _state.value.path
-        _state.update { it.copy(loading = true, error = null) }
+        if (!quiet) _state.update { it.copy(loading = true, error = null) }
         return run {
             try {
+                // Même réglage « fichiers cachés » que dans l'Explorer ; le témoin d'un coffre reste caché.
+                val showHidden = container.preferences.sortOptions.first().showHidden
                 val entries = sessions.use(server) { it.list(path) }
-                    .filter { !it.name.startsWith(".") }
-                    .sortedWith(compareBy<RemoteEntry> { !it.isDirectory }.thenComparator { a, b -> collator.compare(a.name, b.name) })
+                    .filter { (showHidden || !it.name.startsWith(".")) && it.name != io.github.thomaszimmer13.xfiles.data.vault.Vaults.WITNESS_NAME }
+                    .map { it to collator.getCollationKey(FileSorter.naturalKey(it.name)) }
+                    .sortedWith(compareBy<Pair<RemoteEntry, java.text.CollationKey>> { !it.first.isDirectory }.thenBy { it.second })
+                    .map { it.first }
                 _state.update { it.copy(loading = false, entries = entries) }
                 true
             } catch (e: HostKeyException) {
@@ -202,6 +217,7 @@ class RemoteFolderViewModel(application: Application) : AndroidViewModel(applica
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                if (quiet) return false
                 val message = errorText(e)
                 _state.update { it.copy(loading = false, error = message) }
                 announcer.announce(message)
@@ -251,8 +267,12 @@ class RemoteFolderViewModel(application: Application) : AndroidViewModel(applica
     private fun fetchToCache(c: RemoteClient, entry: RemoteEntry, target: File, onProgress: (Long, Long) -> Unit) {
         target.parentFile?.mkdirs()
         val tmp = File(target.path + ".part")
-        tmp.outputStream().use { out -> c.download(entry.path, out) { done, total -> onProgress(done, if (total > 0) total else entry.size) } }
-        tmp.renameTo(target)
+        try {
+            tmp.outputStream().use { out -> c.download(entry.path, out) { done, total -> onProgress(done, if (total > 0) total else entry.size) } }
+            if (!tmp.renameTo(target)) throw RemoteException(RemoteException.Reason.DENIED, target.path)
+        } finally {
+            tmp.delete()
+        }
         if (entry.lastModified > 0) target.setLastModified(entry.lastModified)
     }
 
@@ -331,13 +351,8 @@ class RemoteFolderViewModel(application: Application) : AndroidViewModel(applica
         val downloads = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
         val res = getApplication<Application>().resources
         transfer(res.getQuantityString(R.plurals.remote_downloading_many, targets.size, targets.size)) { onProgress ->
-            sessions.use(server) { c ->
-                for (entry in targets) {
-                    val dest = unique(File(downloads, entry.name))
-                    if (!RemoteClient.inside(downloads, dest) || dest == downloads) throw RemoteException(RemoteException.Reason.PROTOCOL, entry.name)
-                    fetch(c, entry, dest, onProgress)
-                }
-            }
+            // Un élément à la fois : une coupure ne fait reprendre que celui en cours, sans doublon des autres.
+            for (entry in targets) downloadTo(server, entry, downloads, onProgress)
             res.getQuantityString(R.plurals.remote_downloaded_many, targets.size, targets.size)
         }
     }
@@ -351,8 +366,8 @@ class RemoteFolderViewModel(application: Application) : AndroidViewModel(applica
         val files = targets.map { cacheFile(server, it) ?: return announcer.announce(text(R.string.remote_error_protocol)) }
         val res = getApplication<Application>().resources
         transfer(res.getQuantityString(R.plurals.remote_preparing_many, targets.size, targets.size)) { onProgress ->
-            sessions.use(server) { c ->
-                targets.zip(files).forEach { (entry, file) -> if (!upToDate(file, entry)) fetchToCache(c, entry, file, onProgress) }
+            targets.zip(files).forEach { (entry, file) ->
+                if (!upToDate(file, entry)) sessions.use(server) { c -> fetchToCache(c, entry, file, onProgress) }
             }
             _state.update { it.copy(selecting = false, selected = emptySet(), sharingMany = files) }
             null
@@ -401,11 +416,22 @@ class RemoteFolderViewModel(application: Application) : AndroidViewModel(applica
         val server = _state.value.server ?: return
         val downloads = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
         transfer(text(R.string.remote_downloading, entry.name)) { onProgress ->
-            val dest = unique(File(downloads, entry.name))
-            if (!RemoteClient.inside(downloads, dest) || dest == downloads) throw RemoteException(RemoteException.Reason.PROTOCOL, entry.name)
-            sessions.use(server) { c -> fetch(c, entry, dest, onProgress) }
-            text(R.string.remote_downloaded, dest.name)
+            text(R.string.remote_downloaded, downloadTo(server, entry, downloads, onProgress).name)
         }
+    }
+
+    /** Télécharge [entry] dans [downloads] sous un nom libre ; annulé ou en échec, rien d'incomplet n'y reste. */
+    private suspend fun downloadTo(server: RemoteServer, entry: RemoteEntry, downloads: File, onProgress: (Long, Long) -> Unit): File {
+        val dest = unique(File(downloads, entry.name))
+        if (!RemoteClient.inside(downloads, dest) || dest == downloads) throw RemoteException(RemoteException.Reason.PROTOCOL, entry.name)
+        var complete = false
+        try {
+            sessions.use(server) { c -> fetch(c, entry, dest, onProgress) }
+            complete = true
+        } finally {
+            if (!complete) deleteRecursivelyNoFollow(dest, downloads)
+        }
+        return dest
     }
 
     private fun fetch(c: RemoteClient, entry: RemoteEntry, dest: File, onProgress: (Long, Long) -> Unit) {
@@ -417,9 +443,9 @@ class RemoteFolderViewModel(application: Application) : AndroidViewModel(applica
                 fetch(c, child, next, onProgress)
             }
         } else {
-            val tmp = File(dest.path + ".part")
-            tmp.outputStream().use { out -> c.download(entry.path, out) { done, total -> onProgress(done, if (total > 0) total else entry.size) } }
-            if (!tmp.renameTo(dest)) throw RemoteException(RemoteException.Reason.DENIED, dest.path)
+            container.transfer.writeSafely(dest) { tmp ->
+                tmp.outputStream().use { out -> c.download(entry.path, out) { done, total -> onProgress(done, if (total > 0) total else entry.size) } }
+            }
         }
     }
 
@@ -438,29 +464,92 @@ class RemoteFolderViewModel(application: Application) : AndroidViewModel(applica
         else getApplication<Application>().resources.getQuantityString(R.plurals.remote_uploading_many, items.size, items.size)
         transfer(label) { onProgress ->
             val existing = sessions.use(server) { it.list(path) }.map { it.name }.toMutableList()
-            sessions.use(server) { c ->
-                for (item in items) {
-                    val name = NameValidator.uniqueName(item.name, existing, keepExtension = !item.isDirectory)
-                    existing += name
-                    send(c, File(item.path), RemoteClient.child(path, name), onProgress)
-                    // Déplacer : l'original n'est supprimé qu'une fois envoyé (coffre : il ne reste que la copie chiffrée).
-                    if (moving) deleteRecursivelyNoFollow(File(item.path))
+            var kept = 0
+            for ((index, item) in items.withIndex()) {
+                val source = File(item.path)
+                val name = NameValidator.uniqueName(item.name, existing, keepExtension = !item.isDirectory)
+                existing += name
+                val target = RemoteClient.child(path, name)
+                // Un élément par connexion : une coupure ne fait reprendre que lui (audit A-12).
+                var attempt = 0
+                var started = false
+                try {
+                    val verified = sessions.use(server) { c ->
+                        val retry = attempt++ > 0
+                        send(c, source, target, onProgress, retry) { started = true }
+                        !moving || sameContent(c, source, target)
+                    }
+                    // Déplacer : l'original n'est supprimé qu'une fois envoyé et vérifié (coffre : il ne reste
+                    // que la copie chiffrée).
+                    if (moving && (!verified || !deleteRecursivelyNoFollow(source))) kept++
+                } catch (e: Exception) {
+                    if (started) removePartial(server, target, item.isDirectory)
+                    // Ce qui n'est pas parti reste dans le presse-papiers, pour réessayer.
+                    if (container.clipboard.content.value == clip) container.clipboard.set(items.drop(index), clip!!.mode)
+                    refresh()
+                    throw e
                 }
             }
-            container.clipboard.clear()
+            if (container.clipboard.content.value == clip) container.clipboard.clear()
             refresh()
-            if (items.size == 1) text(R.string.remote_uploaded, items.first().name)
-            else getApplication<Application>().resources.getQuantityString(R.plurals.remote_uploaded_many, items.size, items.size)
+            val res = getApplication<Application>().resources
+            listOfNotNull(
+                if (items.size == 1) text(R.string.remote_uploaded, items.first().name)
+                else res.getQuantityString(R.plurals.remote_uploaded_many, items.size, items.size),
+                if (kept > 0) res.getQuantityString(R.plurals.remote_move_kept, kept, kept) else null,
+            ).joinToString(" ")
         }
     }
 
-    private fun send(c: RemoteClient, file: File, remotePath: String, onProgress: (Long, Long) -> Unit) {
+    /**
+     * Envoie [file] ; un dossier illisible est une erreur, jamais un dossier vide.
+     * @param retry reprise après une coupure : un dossier déjà créé est accepté.
+     * @param onStart appelé dès que quelque chose existe sur le serveur sous ce nom.
+     */
+    private fun send(c: RemoteClient, file: File, remotePath: String, onProgress: (Long, Long) -> Unit, retry: Boolean, onStart: () -> Unit) {
         if (file.isDirectory) {
-            c.mkdir(remotePath)
-            file.childrenNoLinks().forEach { send(c, it, RemoteClient.child(remotePath, it.name), onProgress) }
+            val children = file.childrenNoLinksOrThrow()
+            try {
+                c.mkdir(remotePath)
+            } catch (e: RemoteException) {
+                if (!retry || e.reason == RemoteException.Reason.UNREACHABLE || runCatching { c.list(remotePath) }.isFailure) throw e
+            }
+            onStart()
+            children.forEach { send(c, it, RemoteClient.child(remotePath, it.name), onProgress, retry, onStart) }
         } else {
-            file.inputStream().use { c.upload(it, file.length(), remotePath) { done, total -> onProgress(done, total) } }
+            file.inputStream().use { input ->
+                onStart()
+                c.upload(input, file.length(), remotePath) { done, total -> onProgress(done, total) }
+            }
         }
+    }
+
+    /** Vrai si le serveur a bien [file] (contenu compris) sous [remotePath], avec les mêmes tailles. */
+    private fun sameContent(c: RemoteClient, file: File, remotePath: String): Boolean {
+        fun check(local: File, entry: RemoteEntry?): Boolean = when {
+            entry == null || entry.isDirectory != local.isDirectory -> false
+            // Taille inconnue du serveur : on ne peut pas faire mieux que sa réponse à l'envoi.
+            !local.isDirectory -> entry.size < 0 || entry.size == local.length()
+            else -> {
+                val remote = c.list(entry.path).associateBy { it.name }
+                local.childrenNoLinksOrThrow().all { check(it, remote[it.name]) }
+            }
+        }
+        return check(file, c.list(RemoteClient.parent(remotePath)).firstOrNull { it.path == remotePath })
+    }
+
+    /** Envoi interrompu : le fichier ou dossier incomplet est retiré du serveur, si celui-ci répond encore. */
+    private suspend fun removePartial(server: RemoteServer, path: String, isDirectory: Boolean) = withContext(NonCancellable) {
+        withTimeoutOrNull(20_000) {
+            try {
+                sessions.use(server) { it.delete(path, isDirectory) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Serveur injoignable, ou rien n'avait été créé.
+            }
+        }
+        Unit
     }
 
     fun mkdir(name: String) {
@@ -500,39 +589,24 @@ class RemoteFolderViewModel(application: Application) : AndroidViewModel(applica
         }
     }
 
-    /** Transfert long, annulable, avec avancement ; [block] renvoie le message de fin (ou null). */
+    /**
+     * Transfert long, annulable, avec avancement ; [block] renvoie le message de fin (ou null). Il passe par le
+     * gestionnaire commun : il continue si l'on quitte ce dossier ou l'app (audit A-11).
+     */
     private fun transfer(label: String, block: suspend ((Long, Long) -> Unit) -> String?) {
-        if (transferJob?.isActive == true) {
-            announcer.announce(text(R.string.remote_busy))
-            return
-        }
-        _state.update { it.copy(transfer = RemoteTransfer(label, null)) }
-        announcer.announce(label)
-        transferJob = viewModelScope.launch {
+        val started = transfers.launchRemote(label, ::errorText) { report ->
+            ownTransfer = true
             try {
-                val message = block { done, total ->
-                    val fraction = if (total > 0) (done.toFloat() / total).coerceIn(0f, 1f) else null
-                    _state.update { s -> s.copy(transfer = s.transfer?.copy(fraction = fraction)) }
-                }
-                _state.update { it.copy(transfer = null) }
-                if (message != null) {
-                    container.feedback.success()
-                    announcer.announce(message)
-                }
-            } catch (e: CancellationException) {
-                _state.update { it.copy(transfer = null) }
-                announcer.announce(text(R.string.remote_cancelled))
-                throw e
-            } catch (e: Exception) {
-                _state.update { it.copy(transfer = null) }
-                container.feedback.failure()
-                announcer.announce(errorText(e))
+                block(report)
+            } finally {
+                ownTransfer = false
             }
         }
+        if (!started) announcer.announce(text(R.string.remote_busy))
     }
 
-    fun cancelTransfer() {
-        transferJob?.cancel()
+    private fun stopOwnTransfer() {
+        if (ownTransfer) transfers.cancel()
     }
 
     private fun unique(file: File): File {
@@ -547,6 +621,8 @@ class RemoteFolderViewModel(application: Application) : AndroidViewModel(applica
         if (cloud && container.rclone.configWasReset && e is RemoteException && e.reason == RemoteException.Reason.AUTH) {
             return text(R.string.cloud_config_reset)
         }
+        // Téléphone plein : dit clairement, et non « erreur du serveur ».
+        if (DiskLimits.reasonOf(e) == io.github.thomaszimmer13.xfiles.data.source.FileOperationException.Reason.NO_SPACE) return text(R.string.remote_error_no_space)
         return remoteErrorText(getApplication(), e, cloud)
     }
 }

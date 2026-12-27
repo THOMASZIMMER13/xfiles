@@ -91,7 +91,7 @@ class TransferService : Service() {
     )
 
     private fun progressNotification(progress: TransferProgress?): Notification {
-        val title = progress?.let { getString(titleFor(it.kind), it.subject, it.folder) } ?: getString(R.string.app_name)
+        val title = progress?.let { titleOf(this, it) } ?: getString(R.string.app_name)
         val text = progress?.let { p ->
             listOf(p.currentName, getString(R.string.progress_percent, p.percent)).filter { it.isNotEmpty() }.joinToString(" · ")
         }.orEmpty()
@@ -130,12 +130,16 @@ class TransferService : Service() {
         private const val DONE_ID = 2
         private const val ACTION_CANCEL = "io.github.thomaszimmer13.xfiles.ANNULER"
 
-        fun titleFor(kind: TransferKind) = when (kind) {
+        /** « Copie de 3 éléments vers Documents », ou la phrase de l'échange distant. */
+        fun titleOf(context: Context, p: TransferProgress): String =
+            if (p.kind == TransferKind.REMOTE) p.subject else context.getString(titleFor(p.kind), p.subject, p.folder)
+
+        private fun titleFor(kind: TransferKind) = when (kind) {
             TransferKind.COPY -> R.string.started_copy
             TransferKind.MOVE -> R.string.started_move
             TransferKind.EXTRACT -> R.string.started_extract
             TransferKind.COMPRESS -> R.string.started_compress
-            TransferKind.IMPORT -> R.string.started_import
+            TransferKind.IMPORT, TransferKind.REMOTE -> R.string.started_import
         }
 
         /** Démarre le service ; refusé par Android si l'app vient de passer en arrière-plan : on l'ignore. */

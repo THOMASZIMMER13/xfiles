@@ -119,6 +119,7 @@ class PlayerHub(
     private var ticker: Job? = null
     private var sleepJob: Job? = null
     private var lastCue = ""
+    private var consecutiveErrors = 0
 
     init {
         scope.launch { preferences.playerSettings.collect { settings = it } }
@@ -397,6 +398,20 @@ class PlayerHub(
         _state.value = PlayerUi()
     }
 
+    /** Vrai si un média de coffre ou de serveur (copie de passage) est en cours de lecture. */
+    fun isPlayingPrivate(): Boolean = controller?.let { c -> c.isPlaying && c.currentMediaItem?.mediaId?.let(::isPrivate) == true } == true
+
+    /** Coffre refermé : ses médias quittent la file, sans que leur nom ni leur son subsistent. */
+    fun forgetPrivate(folder: File) {
+        scope.launch {
+            val c = controller ?: return@launch
+            val mine = (0 until c.mediaItemCount).filter { c.getMediaItemAt(it).mediaId.startsWith(folder.path + File.separator) }
+            if (mine.isEmpty()) return@launch
+            if (mine.size == c.mediaItemCount) stop() else mine.asReversed().forEach(c::removeMediaItem)
+            refresh()
+        }
+    }
+
     /** File actuelle, pour l'enregistrer en liste m3u. */
     fun queueEntries(): List<PlaylistEntry> {
         val c = controller ?: return emptyList()
@@ -505,6 +520,10 @@ class PlayerHub(
             }
         }
 
+        override fun onIsPlayingChanged(isPlaying: Boolean) {
+            if (isPlaying) consecutiveErrors = 0
+        }
+
         override fun onPlayerError(error: PlaybackException) {
             val c = controller ?: return
             val name = currentTitle(c)
@@ -522,8 +541,9 @@ class PlayerHub(
                 else -> R.string.player_error_generic
             }
             announcer.announce(app.getString(reason, name))
-            // On passe à la suite plutôt que de rester bloqué.
-            if (c.hasNextMediaItem()) {
+            // On passe à la suite plutôt que de rester bloqué, sauf si rien ne se lit : avec « Répéter tout »,
+            // une file de fichiers absents annonçait des erreurs sans fin (audit A-20).
+            if (++consecutiveErrors < minOf(c.mediaItemCount, MAX_ERRORS) && c.hasNextMediaItem()) {
                 c.seekToNextMediaItem()
                 c.prepare()
                 c.play()
@@ -684,6 +704,7 @@ class PlayerHub(
     }
 
     private companion object {
+        const val MAX_ERRORS = 5
         const val FADE_MS = 10_000L
         const val LONG_MEDIA_MS = 20 * 60_000L
         const val MIN_RESUME_MS = 30_000L

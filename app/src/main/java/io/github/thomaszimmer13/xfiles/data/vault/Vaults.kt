@@ -59,6 +59,8 @@ class Vaults(
     val keys: VaultKeys,
     /** Appelé à chaque fermeture : oublie les Récents et positions des copies de passage (N-05). */
     private val onLocked: () -> Unit = {},
+    /** Appelé avec le dossier des copies déchiffrées d'un coffre qui se ferme : le lecteur les oublie. */
+    private val onClosing: (File) -> Unit = {},
 ) {
     private val cacheDir: File = context.applicationContext.cacheDir
     private val cacheRoot = File(cacheDir, "remote")
@@ -79,8 +81,12 @@ class Vaults(
     /** Vrai si l'emplacement contient déjà des fichiers. */
     private fun occupied(location: String): Boolean = try {
         (rclone.call("operations/list", JSONObject().put("fs", location).put("remote", "").put("opt", JSONObject())).optJSONArray("list")?.length() ?: 0) > 0
-    } catch (_: RcloneException) {
-        false // dossier absent
+    } catch (e: RcloneException) {
+        // Seul un dossier absent compte pour vide : une panne réseau ne doit pas laisser croire que la place
+        // est libre et mélanger deux coffres.
+        val error = io.github.thomaszimmer13.xfiles.data.remote.RcloneRemote.translate(e, location)
+        if (error.reason != RemoteException.Reason.NOT_FOUND) throw error
+        false
     }
 
     /** Crée le coffre et le laisse ouvert. */
@@ -125,6 +131,7 @@ class Vaults(
     fun lock(id: String) {
         keys.remove(id)
         sessions.forget(id)
+        onClosing(File(cacheRoot, id))
         deleteRecursivelyNoFollow(File(cacheRoot, id))
         // Texte OCR, aperçus d'archives et traces mémorisées des copies de passage (N-05).
         Ephemeral.purge(cacheDir)
@@ -211,7 +218,7 @@ class Vaults(
     companion object {
         const val ID_PREFIX = "vault-"
         const val FOLDER = "Coffres XFiles"
-        private const val WITNESS_NAME = ".xfiles-coffre"
+        const val WITNESS_NAME = ".xfiles-coffre"
 
         /**
          * Empreintes ajoutées ou retirées : la clé du téléphone est morte pour toujours ; on l'efface

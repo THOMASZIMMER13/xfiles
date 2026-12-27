@@ -13,9 +13,11 @@ import javax.crypto.spec.GCMParameterSpec
 object SecretBox {
     private const val KEY_ALIAS = "xfiles-servers"
 
+    private fun existingKey(): SecretKey? =
+        KeyStore.getInstance("AndroidKeyStore").apply { load(null) }.getKey(KEY_ALIAS, null) as? SecretKey
+
     private fun key(): SecretKey {
-        val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-        (ks.getKey(KEY_ALIAS, null) as? SecretKey)?.let { return it }
+        existingKey()?.let { return it }
         val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
         generator.init(
             KeyGenParameterSpec.Builder(KEY_ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
@@ -34,11 +36,14 @@ object SecretBox {
         return Base64.encodeToString(data, Base64.NO_WRAP)
     }
 
-    /** Texte déchiffré, ou null si la clé a changé (réinstallation, restauration). */
+    /**
+     * Texte déchiffré, ou null si la clé est absente (réinstallation, restauration) ou momentanément
+     * indisponible. Ne crée jamais de clé : elle remplacerait l'ancienne et perdrait tous les secrets (A-08).
+     */
     fun decrypt(encoded: String): String? = runCatching {
         val data = Base64.decode(encoded, Base64.NO_WRAP)
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, data, 0, 12))
+        cipher.init(Cipher.DECRYPT_MODE, existingKey(), GCMParameterSpec(128, data, 0, 12))
         String(cipher.doFinal(data, 12, data.size - 12), Charsets.UTF_8)
     }.getOrNull()
 }

@@ -102,8 +102,12 @@ class ZipViewModel(application: Application) : AndroidViewModel(application) {
         list(zipPath, passwordGate.knownPassword(zipPath))
     }
 
+    private var listJob: kotlinx.coroutines.Job? = null
+
     private fun list(zipPath: String, password: String?) {
-        viewModelScope.launch {
+        // Une seule lecture à la fois : la réponse d'une archive quittée remplacerait la suivante (A-13).
+        listJob?.cancel()
+        listJob = viewModelScope.launch {
             val name = File(zipPath).name
             _state.value = try {
                 ZipUiState(zipPath, withContext(Dispatchers.IO) { Archives.list(zipPath, password) }, loading = false)
@@ -260,7 +264,12 @@ fun ZipScreen(
     val passwordRequest by viewModel.passwordGate.request.collectAsStateWithLifecycle()
 
     val ready = state.zipPath == zipPath && !state.loading
-    val children = if (ready) ZipArchive.children(state.entries, inner).sortedWith(compareBy({ !it.isDirectory }, { it.name.lowercase() })) else emptyList()
+    // Calculés une fois par dossier, pas à chaque déplacement du focus (archives de milliers d'éléments).
+    val children = remember(ready, state.entries, inner) {
+        if (ready) ZipArchive.children(state.entries, inner)
+            .sortedWith(compareBy({ !it.isDirectory }, { io.github.thomaszimmer13.xfiles.domain.FileSorter.naturalKey(it.name.lowercase()) })) else emptyList()
+    }
+    val childCounts = remember(state.entries) { state.entries.groupingBy { it.parent }.eachCount() }
     val zipName = File(zipPath).name
     val title = if (inner.isEmpty()) zipName else inner.substringAfterLast('/')
     val kind = if (inner.isEmpty()) stringResource(R.string.archive_kind) else null
@@ -345,7 +354,7 @@ fun ZipScreen(
                             isDirectory = entry.isDirectory,
                             sizeBytes = entry.size,
                             lastModified = entry.time,
-                            childCount = if (entry.isDirectory) ZipArchive.children(state.entries, entry.path).size else null,
+                            childCount = if (entry.isDirectory) childCounts[entry.path] ?: 0 else null,
                         )
                         ItemRow(
                             icon = itemIcon(entry.name, entry.isDirectory),

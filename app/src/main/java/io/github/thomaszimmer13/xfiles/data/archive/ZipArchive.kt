@@ -9,6 +9,7 @@ import io.github.thomaszimmer13.xfiles.data.transfer.TransferListener
 import io.github.thomaszimmer13.xfiles.data.transfer.copyStream
 import io.github.thomaszimmer13.xfiles.domain.NameValidator
 import java.io.File
+import io.github.thomaszimmer13.xfiles.data.transfer.DiskLimits
 import java.nio.charset.Charset
 import java.util.zip.ZipEntry
 import java.util.zip.ZipException
@@ -37,8 +38,7 @@ object ZipArchive {
     fun list(zipPath: String): List<ArchiveEntry> = open(zipPath) { zip ->
         val entries = LinkedHashMap<String, ArchiveEntry>()
         zip.entries().asSequence().forEach { e ->
-            val path = e.name.trimEnd('/')
-            if (path.isEmpty() || !isSafe(path)) return@forEach
+            val path = cleanEntryName(e.name) ?: return@forEach
             entries[path] = ArchiveEntry(path, e.isDirectory, if (e.isDirectory) 0 else e.size.coerceAtLeast(0), e.time)
             var parent = path.substringBeforeLast('/', "")
             while (parent.isNotEmpty() && parent !in entries) {
@@ -66,20 +66,19 @@ object ZipArchive {
         val listener = listener as? ExtractGuard ?: ExtractGuard(targetDir, listener)
         if (!targetDir.isDirectory || !targetDir.canWrite()) throw FileOperationException(Reason.DENIED, targetDir.path)
         // Toute l'archive : dans un nouveau dossier au nom de l'archive (« Photos.zip » → « Photos »).
-        val topName = prefix?.substringAfterLast('/') ?: File(zipPath).name.removeSuffix(".zip").removeSuffix(".ZIP")
-        val top = File(targetDir, NameValidator.uniqueName(topName, targetDir.list()?.toList().orEmpty(), keepExtension = true))
+        val topName = prefix?.substringAfterLast('/') ?: ArchiveFormat.ZIP.baseName(File(zipPath).name)
+        val top = topLevelTarget(targetDir, topName)
         val base = prefix?.substringBeforeLast('/', "")?.let { if (it.isEmpty()) "" else "$it/" } ?: ""
 
         try {
             open(zipPath) { zip ->
-                val entries = zip.entries().asSequence().filter { e ->
-                    val path = e.name.trimEnd('/')
-                    path.isNotEmpty() && isSafe(path) && matches(path, prefix)
+                val entries = zip.entries().asSequence().mapNotNull { e ->
+                    cleanEntryName(e.name)?.takeIf { matches(it, prefix) }?.let { it to e }
                 }.toList()
-                if (prefix == null || entries.any { it.isDirectory } || entries.size > 1) top.mkdirs()
-                for (e in entries) {
+                if (prefix == null || entries.any { it.second.isDirectory } || entries.size > 1) top.mkdirs()
+                for ((name, e) in entries) {
                     if (listener.isCancelled) throw TransferCancelledException()
-                    val relative = e.name.trimEnd('/').removePrefix(base)
+                    val relative = name.removePrefix(base)
                     val dest = when {
                         prefix == null -> File(top, relative)
                         relative == topName -> top
@@ -97,7 +96,8 @@ object ZipArchive {
                 }
             }
         } catch (e: Exception) {
-            deleteRecursivelyNoFollow(top)
+            // [top] vient d'être créé ici (topLevelTarget garantit qu'il n'existait pas).
+            deleteRecursivelyNoFollow(top, targetDir)
             throw e
         }
         return top.path
@@ -107,12 +107,13 @@ object ZipArchive {
      * Crée [target] à partir de [sources] (fichiers et dossiers, contenu compris).
      * Les chemins dans l'archive sont relatifs au dossier qui contient chaque source.
      */
-    fun compress(sources: List<File>, target: File, listener: TransferListener = TransferListener.NONE) {
+    fun compress(sources: List<File>, target: File, listener: TransferListener = TransferListener.NONE): Int {
+        var unreadable = 0
         try {
             ZipOutputStream(target.outputStream().buffered()).use { out ->
                 for (source in sources) {
                     val base = source.parentFile ?: continue
-                    source.walkNoLinks().forEach { file ->
+                    source.walkNoLinks { unreadable++ }.forEach { file ->
                         if (listener.isCancelled) throw TransferCancelledException()
                         val relative = file.relativeTo(base).invariantSeparatorsPath
                         val entry = ZipEntry(if (file.isDirectory) "$relative/" else relative).apply { time = file.lastModified() }
@@ -125,8 +126,9 @@ object ZipArchive {
         } catch (e: Exception) {
             target.delete()
             if (e is TransferCancelledException) throw e
-            throw FileOperationException(Reason.FAILED, target.path)
+            throw FileOperationException(DiskLimits.reasonOf(e) ?: Reason.FAILED, target.path)
         }
+        return unreadable
     }
 
     /** Nom de l'archive à créer : « Facture.zip », « Projet.zip » ou « Archive.zip » pour plusieurs éléments. */
@@ -143,9 +145,6 @@ object ZipArchive {
     private fun matches(path: String, prefix: String?): Boolean =
         prefix == null || path == prefix || path.startsWith("$prefix/")
 
-    /** Refuse les chemins qui sortiraient du dossier d'extraction (« ../ », chemin absolu). */
-    private fun isSafe(path: String): Boolean =
-        !path.startsWith("/") && path.split('/').none { it == ".." }
 
     /** Ouvre l'archive en UTF-8, puis dans l'encodage des anciennes archives Windows si les noms sont illisibles. */
     private fun <T> open(zipPath: String, block: (ZipFile) -> T): T {
@@ -171,4 +170,30 @@ object ZipArchive {
         }
         throw FileOperationException(Reason.BAD_ARCHIVE, "$zipPath : ${lastError?.message}")
     }
+}
+
+/**
+ * Nom d'un élément d'archive ramené à « a/b/c » : « ./a » et « a//b » sont simplifiés (« tar -cf x.tar . »
+ * préfixe tout par « ./ »). Null si le nom est vide, absolu, ou sortirait du dossier d'extraction (« .. »).
+ */
+internal fun cleanEntryName(raw: String): String? {
+    if (raw.startsWith("/") || '\u0000' in raw) return null
+    val parts = raw.split('/').filter { it.isNotEmpty() && it != "." }
+    if (parts.isEmpty() || parts.any { it == ".." }) return null
+    return parts.joinToString("/")
+}
+
+/**
+ * Élément à créer dans [targetDir] pour une extraction (audit A-01). Le nom vient de l'archive : « ...zip »
+ * donnerait « .. » et « .zip » un nom vide, donc le dossier parent ou [targetDir] lui-même, que l'annulation
+ * effacerait ensuite en entier. Le résultat est toujours un enfant direct de [targetDir] qui n'existe pas encore.
+ */
+internal fun topLevelTarget(targetDir: File, wanted: String): File {
+    val name = wanted.substringAfterLast('/').takeIf { n -> n.isNotBlank() && !n.all { it == '.' } } ?: "Archive"
+    val target = File(targetDir, NameValidator.uniqueName(name, targetDir.list()?.toList().orEmpty(), keepExtension = true))
+    val inside = target.absoluteFile.parentFile?.canonicalPath == targetDir.canonicalPath && target.canonicalPath != targetDir.canonicalPath
+    if (!inside || java.nio.file.Files.exists(target.toPath(), java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+        throw FileOperationException(Reason.DENIED, target.path)
+    }
+    return target
 }

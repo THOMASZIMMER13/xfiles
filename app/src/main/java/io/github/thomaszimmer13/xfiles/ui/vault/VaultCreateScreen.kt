@@ -65,6 +65,11 @@ class VaultCreateViewModel(application: Application) : AndroidViewModel(applicat
     private val _done = MutableStateFlow(false)
     val done = _done.asStateFlow()
 
+    /** Écran quitté : sans cela, la création d'un deuxième coffre se refermait aussitôt (audit A-18). */
+    fun leave() {
+        _done.value = false
+    }
+
     private fun text(id: Int, vararg args: Any) = getApplication<Application>().getString(id, *args)
 
     init {
@@ -125,7 +130,12 @@ fun VaultCreateScreen(onBack: () -> Unit, viewModel: VaultCreateViewModel = view
     var visible by remember { mutableStateOf(false) }
     val titleFocus = remember { FocusRequester() }
     FocusOnceEffect(ready = true) { titleFocus.requestFocus() }
-    LaunchedEffect(done) { if (done) onBack() }
+    LaunchedEffect(done) {
+        if (done) {
+            onBack()
+            viewModel.leave()
+        }
+    }
     val submit = { viewModel.create(name, clouds.firstOrNull { it.id == cloudId }, password, confirm) }
 
     Column(Modifier.fillMaxSize()) {

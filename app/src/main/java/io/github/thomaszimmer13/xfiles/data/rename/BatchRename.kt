@@ -107,18 +107,28 @@ object BatchRename {
      * Renomme en deux temps (vers des noms provisoires, puis vers les noms finaux) : les échanges
      * (a → b et b → a) et les changements de casse seule marchent. En cas d'échec, tout est remis.
      */
-    fun apply(items: List<RenamePlanItem>): List<RenameDone> = move(items.filter { it.status == RenameStatus.RENAMED }.map { it.source.path to it.newName })
+    fun apply(items: List<RenamePlanItem>, journal: RenameJournal = RenameJournal.NONE): List<RenameDone> =
+        move(items.filter { it.status == RenameStatus.RENAMED }.map { it.source.path to it.newName }, journal)
 
     /** Annule : chaque élément reprend son ancien nom. */
-    fun undo(done: List<RenameDone>): List<RenameDone> = move(done.map { it.newPath to File(it.oldPath).name })
+    fun undo(done: List<RenameDone>, journal: RenameJournal = RenameJournal.NONE): List<RenameDone> =
+        move(done.map { it.newPath to File(it.oldPath).name }, journal)
 
-    private fun move(moves: List<Pair<String, String>>): List<RenameDone> {
+    private fun move(moves: List<Pair<String, String>>, journal: RenameJournal): List<RenameDone> {
         val stamp = System.nanoTime()
+        val planned = moves.mapIndexed { i, (path, _) -> File(path).let { it to File(it.parentFile, "${RenameJournal.TEMP_PREFIX}$stamp-$i") } }
+        journal.begin(planned)
+        try {
+            return move(moves, planned)
+        } finally {
+            journal.end(planned)
+        }
+    }
+
+    private fun move(moves: List<Pair<String, String>>, planned: List<Pair<File, File>>): List<RenameDone> {
         val temps = ArrayList<Pair<File, File>>() // original → provisoire
         try {
-            moves.forEachIndexed { i, (path, _) ->
-                val from = File(path)
-                val tmp = File(from.parentFile, ".xfiles-renommage-$stamp-$i")
+            planned.forEach { (from, tmp) ->
                 if (!from.renameTo(tmp)) throw IOException(from.name)
                 temps += from to tmp
             }

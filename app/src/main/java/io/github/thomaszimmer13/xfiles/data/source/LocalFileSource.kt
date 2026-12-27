@@ -1,5 +1,6 @@
 package io.github.thomaszimmer13.xfiles.data.source
 
+import io.github.thomaszimmer13.xfiles.data.rename.RenameJournal
 import io.github.thomaszimmer13.xfiles.data.fs.deleteRecursivelyNoFollow
 import io.github.thomaszimmer13.xfiles.data.source.FileOperationException.Reason
 import io.github.thomaszimmer13.xfiles.data.trash.LocalTrash
@@ -8,7 +9,7 @@ import kotlinx.coroutines.withContext
 import java.io.File
 
 /** Stockage local (interne, carte SD, clé USB) via les chemins de fichiers classiques. */
-class LocalFileSource : FileSource {
+class LocalFileSource(private val journal: RenameJournal = RenameJournal.NONE) : FileSource {
 
     override suspend fun list(path: String, includeHidden: Boolean): List<FileItem> =
         withContext(Dispatchers.IO) {
@@ -42,13 +43,21 @@ class LocalFileSource : FileSource {
             val target = File(parent, newName)
             // Seule la casse change (« facture » → « Facture ») : sur un stockage insensible à la casse,
             // la cible « existe » déjà puisque c'est le fichier lui-même. On passe par un nom temporaire.
-            val caseOnly = target.path != source.path && target.path.equals(source.path, ignoreCase = true)
+            // (Sur un volume sensible à la casse, la cible peut être un autre fichier : il n'est pas écrasé.)
+            val caseOnly = target.path != source.path && target.path.equals(source.path, ignoreCase = true) &&
+                (!target.exists() || runCatching { java.nio.file.Files.isSameFile(source.toPath(), target.toPath()) }.getOrDefault(false))
             if (caseOnly) {
-                val temp = File(parent, ".xfiles-renommage-${System.nanoTime()}")
-                if (!source.renameTo(temp)) fail(Reason.FAILED, source)
-                if (!temp.renameTo(target)) {
-                    temp.renameTo(source) // remise en état
-                    fail(Reason.FAILED, source)
+                val temp = File(parent, "${RenameJournal.TEMP_PREFIX}${System.nanoTime()}")
+                val move = listOf(source to temp)
+                journal.begin(move)
+                try {
+                    if (!source.renameTo(temp)) fail(Reason.FAILED, source)
+                    if (!temp.renameTo(target)) {
+                        temp.renameTo(source) // remise en état
+                        fail(Reason.FAILED, source)
+                    }
+                } finally {
+                    journal.end(move)
                 }
             } else {
                 if (target.exists()) fail(Reason.ALREADY_EXISTS, target)

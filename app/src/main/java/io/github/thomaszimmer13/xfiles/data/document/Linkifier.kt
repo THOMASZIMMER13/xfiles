@@ -12,7 +12,11 @@ object Linkifier {
     /** Numéros français (06 12 34 56 78, 01.23.45.67.89, +33 6 12 34 56 78) et internationaux (+44 20 7946 0958). */
     private val PHONE = Regex("""(?<![\w+])(?:\+\d{1,3}[\s.-]?(?:\(0\)[\s.-]?)?\d(?:[\s.-]?\d{1,4}){3,6}|0\d(?:[\s.-]?\d{2}){4})(?!\w)""")
 
+    private const val MAX_LENGTH = 50_000
+
     fun find(text: String): List<DocLink> {
+        // Une ligne géante (données, code compressé) n'est pas un texte à liens : la recherche prendrait des minutes.
+        if (text.length > MAX_LENGTH) return emptyList()
         val links = mutableListOf<DocLink>()
         fun overlaps(start: Int, end: Int) = links.any { start < it.end && end > it.start }
 

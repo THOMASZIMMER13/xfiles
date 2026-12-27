@@ -103,7 +103,7 @@ private fun LargeExtractDialog(prompt: io.github.thomaszimmer13.xfiles.data.tran
 
 @Composable
 private fun ProgressBanner(progress: TransferProgress, onCancel: () -> Unit) {
-    val title = stringResource(TransferService.titleFor(progress.kind), progress.subject, progress.folder)
+    val title = TransferService.titleOf(androidx.compose.ui.platform.LocalContext.current, progress)
     val percent = stringResource(R.string.progress_percent, progress.percent)
     // Audit M-07 : TalkBack lit l'avancement par paliers de 10 % ; la barre garde la valeur exacte.
     val spokenPercent = stringResource(R.string.progress_percent, io.github.thomaszimmer13.xfiles.a11y.ProgressSpeech.tenths(progress.percent))

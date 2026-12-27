@@ -167,15 +167,24 @@ class MainActivity : FragmentActivity() {
         }
     }
 
+    /**
+     * Fichiers partagés : la demande est posée tout de suite, les vrais noms arrivent ensuite. Les demander
+     * ici figerait XFiles si l'app d'origine met du temps à répondre.
+     */
     private fun save(uris: List<Uri>): IncomingRequest.Save {
-        val names = uris.map { uri ->
-            runCatching {
-                contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
-                    if (c.moveToFirst()) c.getString(0) else null
+        val request = IncomingRequest.Save(uris, uris.map { it.lastPathSegment.orEmpty().substringAfterLast('/') })
+        val incoming = (application as XFilesApplication).container.incoming
+        lifecycleScope.launch {
+            val names = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                uris.mapIndexed { i, uri ->
+                    runCatching {
+                        contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
+                    }.getOrNull() ?: request.names[i]
                 }
-            }.getOrNull() ?: uri.lastPathSegment.orEmpty()
+            }
+            if (incoming.current.value === request) incoming.set(request.copy(names = names))
         }
-        return IncomingRequest.Save(uris, names)
+        return request
     }
 
     private companion object {

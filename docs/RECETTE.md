@@ -96,7 +96,19 @@ Notation : **D** = toucher deux fois, **G/D** = balayer à gauche/à droite,
 - [ ] Sans verrouillage d'écran sur le téléphone : « Désactiver le verrouillage et ouvrir » proposé.
 - [ ] Ajouter une empreinte au téléphone : l'empreinte d'un coffre est redemandée une fois, sans erreur.
 
-## 10. Bilan
+## 10. Correctifs de la 1.0.1
+
+- [ ] Éditeur : écrire une phrase sans enregistrer, changer d'onglet, revenir : la phrase est là. Enregistrer, fermer, rouvrir : elle est lue.
+- [ ] Extraire une archive nommée « ...zip », puis Annuler : le dossier et ses fichiers sont toujours là.
+- [ ] WebDAV : ajouter un serveur, ouvrir un dossier, télécharger un fichier.
+- [ ] Serveur : envoyer un gros fichier, quitter le dossier : la bannière de transfert reste, avec Annuler ; un seul bilan est lu à la fin.
+- [ ] Coffre ouvert, app en arrière-plan plus de cinq minutes : au retour, « coffre verrouillé ».
+- [ ] Scanner : enregistrer un premier scan, puis en faire un second sans fermer l'app.
+- [ ] Scanner, caméra refusée deux fois : le bouton « Ouvrir les réglages d'XFiles » ouvre la bonne page ; au retour, la caméra marche.
+- [ ] Un dossier avec « Chapitre 2 » et « Chapitre 10 » : le 2 est lu en premier.
+- [ ] Ajouter deux serveurs de suite sans fermer l'app : les deux sont dans la liste.
+
+## 11. Bilan
 
 | Appareil | Android | APK | Date | Résultat | Remarques |
 |----------|---------|-----|------|----------|-----------|

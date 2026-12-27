@@ -90,9 +90,19 @@ fun deleteRecursivelyNoFollow(target: File, boundary: File? = null): Boolean {
 
 /**
  * Parcours de [this] et de son contenu, liens symboliques exclus (ni listés, ni traversés). Le dossier
- * de départ fait partie du parcours, sauf s'il est lui-même un lien.
+ * de départ fait partie du parcours, sauf s'il est lui-même un lien. [onUnreadable] reçoit chaque dossier
+ * dont le contenu n'a pas pu être lu.
  */
-fun File.walkNoLinks(): Sequence<File> = walkTopDown().onEnter { !it.isSymlink() }.filter { !it.isSymlink() }
+fun File.walkNoLinks(onUnreadable: (File) -> Unit = {}): Sequence<File> =
+    walkTopDown().onEnter { !it.isSymlink() }.onFail { dir, _ -> onUnreadable(dir) }.filter { !it.isSymlink() }
 
 /** Enfants directs de [this], liens symboliques exclus. */
 fun File.childrenNoLinks(): List<File> = listFiles()?.filter { !it.isSymlink() }.orEmpty()
+
+/**
+ * Enfants directs de [this], liens symboliques exclus ; erreur si le dossier ne peut pas être lu.
+ * À utiliser avant de supprimer un original : `listFiles()` renvoie null pour un dossier interdit ou une
+ * clé débranchée, et une liste vide ferait croire à une copie complète (audit A-02).
+ */
+fun File.childrenNoLinksOrThrow(): List<File> =
+    listFiles()?.filter { !it.isSymlink() } ?: throw IOException("Dossier illisible : $path")

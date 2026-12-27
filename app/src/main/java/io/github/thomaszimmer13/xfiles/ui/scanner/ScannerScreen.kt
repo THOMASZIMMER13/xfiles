@@ -76,7 +76,17 @@ fun ScannerScreen(directory: String, onOpen: (String) -> Unit, onBack: () -> Uni
     val models by viewModel.modelState.collectAsStateWithLifecycle()
     val announcement by viewModel.announcer.message.collectAsStateWithLifecycle()
     var granted by remember { mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) }
-    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted = it }
+    var blocked by remember { mutableStateOf(false) }
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        granted = ok
+        // Refus définitif : Android n'affiche plus la demande, le bouton ne ferait plus rien (audit A-22).
+        val activity = io.github.thomaszimmer13.xfiles.ui.security.Biometrics.activity(context)
+        blocked = !ok && activity != null && !androidx.core.app.ActivityCompat.shouldShowRequestPermissionRationale(activity, Manifest.permission.CAMERA)
+    }
+    // Autorisation donnée dans les réglages d'Android : prise en compte au retour.
+    androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+        granted = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+    }
     LaunchedEffect(Unit) { if (!granted) permission.launch(Manifest.permission.CAMERA) }
     var askLeave by remember { mutableStateOf(false) }
     val titleFocus = remember { FocusRequester() }
@@ -139,13 +149,17 @@ fun ScannerScreen(directory: String, onOpen: (String) -> Unit, onBack: () -> Uni
 
         when {
             !granted -> Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(stringResource(R.string.scan_camera_needed), style = MaterialTheme.typography.bodyLarge)
-                Button(onClick = { permission.launch(Manifest.permission.CAMERA) }) { Text(stringResource(R.string.scan_allow_camera)) }
+                Text(stringResource(if (blocked) R.string.scan_camera_blocked else R.string.scan_camera_needed), style = MaterialTheme.typography.bodyLarge)
+                if (blocked) {
+                    Button(onClick = { context.openAppSettings() }) { Text(stringResource(R.string.scan_open_settings)) }
+                } else {
+                    Button(onClick = { permission.launch(Manifest.permission.CAMERA) }) { Text(stringResource(R.string.scan_allow_camera)) }
+                }
             }
             models !is OcrModelState.Ready -> Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 val d = models as? OcrModelState.Downloading
                 Text(
-                    if (d != null) stringResource(R.string.ocr_downloading, (d.fraction * 100).toInt())
+                    if (d != null) stringResource(R.string.ocr_downloading, io.github.thomaszimmer13.xfiles.a11y.ProgressSpeech.tenths(d.fraction))
                     else stringResource(R.string.ocr_models_message, android.text.format.Formatter.formatShortFileSize(context, viewModel.modelSize)),
                     style = MaterialTheme.typography.bodyLarge,
                 )
@@ -207,6 +221,11 @@ fun ScannerScreen(directory: String, onOpen: (String) -> Unit, onBack: () -> Uni
     androidx.activity.compose.BackHandler(enabled = count > 0) { askLeave = true }
 }
 
+private fun android.content.Context.openAppSettings() {
+    val intent = android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.fromParts("package", packageName, null))
+    runCatching { startActivity(intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
+}
+
 @Composable
 private fun ToggleRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
     Row(
@@ -231,9 +250,11 @@ private fun CameraPreview(imageCapture: ImageCapture, onCamera: (Camera) -> Unit
     val analysisExecutor = remember { Executors.newSingleThreadExecutor() }
     var lastFrame by remember { mutableStateOf(0L) }
     val provider = remember { mutableStateOf<ProcessCameraProvider?>(null) }
+    val disposed = remember { java.util.concurrent.atomic.AtomicBoolean(false) }
     // En quittant l'écran, la caméra est libérée (elle est liée au cycle de vie de l'activité).
     DisposableEffect(Unit) {
         onDispose {
+            disposed.set(true)
             provider.value?.unbindAll()
             analysisExecutor.shutdown()
         }
@@ -244,7 +265,10 @@ private fun CameraPreview(imageCapture: ImageCapture, onCamera: (Camera) -> Unit
             val view = PreviewView(ctx).apply { importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS }
             val future = ProcessCameraProvider.getInstance(ctx)
             future.addListener({
-                val cameraProvider = future.get()
+                // Écran quitté avant que la caméra soit prête : ne pas l'allumer pour rien (audit A-22).
+                if (disposed.get()) return@addListener
+                // Caméra absente ou en panne : « Prendre la photo » annoncera l'échec.
+                val cameraProvider = runCatching { future.get() }.getOrNull() ?: return@addListener
                 provider.value = cameraProvider
                 val preview = Preview.Builder().build().also { it.surfaceProvider = view.surfaceProvider }
                 val analysis = ImageAnalysis.Builder()

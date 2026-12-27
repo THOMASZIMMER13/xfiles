@@ -49,6 +49,18 @@ class FileService(base: String = ShizukuAccess.ROOT) : IFileService.Stub() {
         return out.toString()
     }
 
+    override fun listStream(path: String): ParcelFileDescriptor {
+        val data = list(path).toByteArray(Charsets.UTF_8) // erreurs signalées avant d'ouvrir le tube
+        return guard {
+            val (read, write) = ParcelFileDescriptor.createPipe()
+            Thread {
+                // Lecteur parti : rien à faire.
+                runCatching { ParcelFileDescriptor.AutoCloseOutputStream(write).use { it.write(data) } }
+            }.start()
+            read
+        }
+    }
+
     override fun openRead(path: String): ParcelFileDescriptor {
         val file = existing(path)
         if (file.isDirectory) fail(NOT_FOUND)

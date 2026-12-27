@@ -14,7 +14,10 @@ import java.util.Locale
 /** Transmission d'un fichier aux autres apps : ouvrir, ouvrir avec, partager. */
 object FileOpener {
 
-    enum class Result { OK, NO_APP, FAILED }
+    /** Au-delà, Android refuse de transmettre la liste (environ 1 Mo en tout). */
+    const val MAX_SHARED = 500
+
+    enum class Result { OK, NO_APP, FAILED, TOO_MANY }
 
     /** Type MIME d'après l'extension ; « * / * » si inconnu. */
     fun mimeType(name: String): String {
@@ -48,6 +51,7 @@ object FileOpener {
     /** Partage plusieurs fichiers d'un coup (ACTION_SEND_MULTIPLE). [files] : couples (chemin, nom). */
     fun shareMany(context: Context, files: List<Pair<String, String>>, chooserTitle: String): Result {
         if (files.size == 1) return share(context, files[0].first, files[0].second, chooserTitle)
+        if (files.size > MAX_SHARED) return Result.TOO_MANY
         val uris = files.map { (path, _) -> uriFor(context, path) ?: return Result.FAILED }
         val types = files.map { (_, name) -> mimeType(name) }.distinct()
         // Type commun : « image/jpeg » si tous identiques, « image/* » si même famille, sinon « */* ».
@@ -84,5 +88,9 @@ object FileOpener {
         Result.NO_APP
     } catch (_: SecurityException) {
         Result.FAILED
+    } catch (e: RuntimeException) {
+        // Des milliers de fichiers dépassent ce qu'Android transmet d'une app à l'autre : échec annoncé,
+        // pas un plantage (audit A-16).
+        if (e.cause is android.os.TransactionTooLargeException) Result.TOO_MANY else throw e
     }
 }

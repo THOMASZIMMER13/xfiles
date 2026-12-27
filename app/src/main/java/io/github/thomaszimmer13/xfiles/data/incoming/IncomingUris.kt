@@ -10,7 +10,9 @@ import android.net.Uri
 object IncomingUris {
     fun acceptable(uri: Uri, packageName: String): Boolean {
         if (uri.scheme != "content") return false
-        val authority = uri.authority ?: return false
+        // « content://0@paquet.fileprovider/… » : Android retire le numéro d'utilisateur placé avant « @ »
+        // et ouvre le même fournisseur ; on compare donc le nom sans lui (audit A-05).
+        val authority = uri.authority?.substringAfterLast('@') ?: return false
         return authority != packageName && !authority.startsWith("$packageName.")
     }
 }

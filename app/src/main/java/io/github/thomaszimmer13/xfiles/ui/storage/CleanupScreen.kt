@@ -68,6 +68,8 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.io.File
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 enum class CleanupKind { BIG, DUPLICATES, OLD_DOWNLOADS }
 
@@ -102,7 +104,12 @@ class CleanupViewModel(application: Application) : AndroidViewModel(application)
         if (paths.isEmpty()) return
         viewModelScope.launch {
             val app = getApplication<Application>()
-            val result = removeAll(paths, permanent, container.trash, container.fileSource)
+            // L'analyse peut dater : un fichier modifié depuis n'est peut-être plus un doublon, on n'y touche pas.
+            val known = analysis.value.result?.let { r -> r.bigFiles + r.oldDownloads + r.duplicates.flatMap { it.files } }.orEmpty().associateBy { it.path }
+            val (fresh, stale) = withContext(Dispatchers.IO) {
+                paths.partition { p -> known[p]?.let { k -> File(p).let { it.length() == k.size && it.lastModified() == k.lastModified } } ?: true }
+            }
+            val result = removeAll(fresh, permanent, container.trash, container.fileSource).let { it.copy(failed = it.failed + stale.size) }
             analyzer.forget(result.removed)
             _selected.value = _selected.value - result.removed
             val freed = result.removed.sumOf { sizes[it] ?: 0L }
@@ -197,7 +204,7 @@ fun CleanupScreen(kind: CleanupKind, onReveal: (String) -> Unit, onBack: () -> U
         Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant).padding(horizontal = 16.dp, vertical = 8.dp)) {
             Text(selectedText, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.clearAndSetSemantics { contentDescription = selectedSpoken })
             Button(
-                onClick = { if (confirmTrash) confirm = true else viewModel.removeSelected(chosen.toSet(), sizes, permanent = false) },
+                onClick = { if (confirmTrash || (kind == CleanupKind.DUPLICATES && result?.duplicates.orEmpty().any { g -> g.files.all { it.path in selected } })) confirm = true else viewModel.removeSelected(chosen.toSet(), sizes, permanent = false) },
                 enabled = chosen.isNotEmpty(),
                 modifier = Modifier.padding(top = 4.dp),
             ) { Text(stringResource(R.string.action_move_to_trash)) }
@@ -207,9 +214,12 @@ fun CleanupScreen(kind: CleanupKind, onReveal: (String) -> Unit, onBack: () -> U
 
     if (confirm && chosen.isNotEmpty()) {
         val n = chosen.size
+        // « Tout sélectionner » dans les doublons coche aussi l'original : on prévient avant de tout perdre.
+        val lost = if (kind == CleanupKind.DUPLICATES) result?.duplicates.orEmpty().count { g -> g.files.all { it.path in selected } } else 0
+        val allCopies = if (lost > 0) " " + pluralStringResource(R.plurals.cleanup_all_copies, lost, lost) else ""
         TrashConfirmDialog(
-            trashMessage = pluralStringResource(R.plurals.confirm_trash_many, n, n),
-            deleteMessage = pluralStringResource(R.plurals.confirm_delete_many, n, n),
+            trashMessage = pluralStringResource(R.plurals.confirm_trash_many, n, n) + allCopies,
+            deleteMessage = pluralStringResource(R.plurals.confirm_delete_many, n, n) + allCopies,
             onMoveToTrash = {
                 confirm = false
                 viewModel.removeSelected(chosen.toSet(), sizes, permanent = false)
@@ -239,7 +249,7 @@ private fun CheckRow(
         file.name,
         FileTypeDescriber.describe(file.name, false),
         SizeFormatter.spoken(file.size),
-        DateFormatter.spoken(file.lastModified),
+        file.lastModified.takeIf { it > 0 }?.let { DateFormatter.spoken(it) },
         if (where.isEmpty()) null else stringResource(R.string.favorite_in, where),
         extra,
     ).joinToString(", ")

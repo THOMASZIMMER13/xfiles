@@ -47,7 +47,7 @@ object Categories {
     }
 
     /** Chemins des fichiers de [category], les plus récents d'abord (au plus [limit]). */
-    fun paths(context: Context, category: Category, limit: Int = 5000): List<String> {
+    fun paths(context: Context, category: Category, limit: Int = MAX_LISTED): List<String> {
         val (where, args) = selection(category)
         @Suppress("DEPRECATION")
         val data = MediaStore.Files.FileColumns.DATA
@@ -88,7 +88,10 @@ object Categories {
     }
 
     /** Nombre de fichiers de [category] (fichiers cachés et corbeille exclus). */
-    fun count(context: Context, category: Category): Int = paths(context, category).size
+    fun count(context: Context, category: Category): Int = paths(context, category, limit = Int.MAX_VALUE).size
+
+    /** Fichiers affichés au plus dans une catégorie ; au-delà, l'écran le dit. */
+    const val MAX_LISTED = 5000
 
     /** Dossiers cachés, données des apps et corbeille : jamais montrés dans les catégories. */
     fun isVisible(path: String): Boolean =

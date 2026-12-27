@@ -31,7 +31,8 @@ class ShizukuRemote(private val files: () -> IFileService) : RemoteClient {
     }
 
     override fun list(path: String): List<RemoteEntry> {
-        val array = JSONArray(call(path) { it.list(real(path)) })
+        val pipe = call(path) { it.listStream(real(path)) }
+        val array = JSONArray(ParcelFileDescriptor.AutoCloseInputStream(pipe).use { it.readBytes() }.toString(Charsets.UTF_8))
         return (0 until array.length()).mapNotNull { i ->
             val o = array.getJSONObject(i)
             val name = RemoteClient.safeName(o.getString("n")) ?: return@mapNotNull null

@@ -113,7 +113,7 @@ fun RemoteFolderScreen(
         )
         return
     }
-    LaunchedEffect(serverId, path) { if (viewModel.state.value.server == null) viewModel.load(serverId, path) }
+    LaunchedEffect(serverId, path) { if (viewModel.state.value.server == null) viewModel.load(serverId, path) else viewModel.refreshQuietly() }
     val state by viewModel.state.collectAsStateWithLifecycle()
     val announcement by viewModel.announcer.message.collectAsStateWithLifecycle()
     val launcher = rememberFileLauncher(onRoute = onOpen, onProblem = { viewModel.announcer.announce(it) })
@@ -216,24 +216,6 @@ fun RemoteFolderScreen(
                 }
             },
         )
-        state.transfer?.let { t ->
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
-                val percent = t.fraction?.let { (it * 100).toInt() }
-                val label = if (percent != null) "${t.label} : $percent %" else t.label
-                val spokenLabel = t.fraction?.let { "${t.label} : ${io.github.thomaszimmer13.xfiles.a11y.ProgressSpeech.tenths(it)} %" } ?: t.label
-                Column(
-                    Modifier.weight(1f).clearAndSetSemantics {
-                        contentDescription = spokenLabel
-                        t.fraction?.let { progressBarRangeInfo = ProgressBarRangeInfo(it, 0f..1f) }
-                    },
-                ) {
-                    Text(label, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    if (t.fraction != null) LinearProgressIndicator(progress = { t.fraction }, modifier = Modifier.fillMaxWidth())
-                    else LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                }
-                TextButton(onClick = viewModel::cancelTransfer) { Text(stringResource(R.string.action_cancel)) }
-            }
-        }
         StatusMessage(announcement)
         when {
             state.locked && server != null -> io.github.thomaszimmer13.xfiles.ui.vault.VaultUnlockPanel(server, state.unlocking, viewModel)

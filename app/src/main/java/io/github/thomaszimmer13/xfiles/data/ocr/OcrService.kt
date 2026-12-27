@@ -1,6 +1,7 @@
 package io.github.thomaszimmer13.xfiles.data.ocr
 
 import io.github.thomaszimmer13.xfiles.data.fs.Ephemeral
+import io.github.thomaszimmer13.xfiles.data.fs.deleteRecursivelyNoFollow
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -80,7 +81,10 @@ class OcrService(context: Context, private val scope: CoroutineScope) {
             if (installed()) _state.value = OcrModelState.Ready
             return
         }
+        val previous = downloadJob
         downloadJob = scope.launch(Dispatchers.IO) {
+            // Relance juste après une annulation : l'ancien téléchargement finit d'abord son ménage.
+            previous?.join()
             _state.value = OcrModelState.Downloading(0f)
             dir.mkdirs()
             var done = 0L
@@ -126,7 +130,8 @@ class OcrService(context: Context, private val scope: CoroutineScope) {
                 _state.value = OcrModelState.Ready
             } catch (e: Exception) {
                 dir.listFiles { f -> f.name.endsWith(".part") }?.forEach { it.delete() }
-                _state.value = OcrModelState.Failed(e.message ?: "error")
+                // Annulé par l'utilisateur : ce n'est pas une panne.
+                if (coroutineContext.isActive) _state.value = OcrModelState.Failed(e.message ?: "error")
             }
         }
     }
@@ -139,8 +144,8 @@ class OcrService(context: Context, private val scope: CoroutineScope) {
     suspend fun deleteModels() = mutex.withLock {
         engine?.close()
         engine = null
-        dir.deleteRecursively()
-        cacheDir.deleteRecursively()
+        deleteRecursivelyNoFollow(dir)
+        deleteRecursivelyNoFollow(cacheDir)
         _state.value = OcrModelState.Missing
     }
 
@@ -235,7 +240,10 @@ class OcrService(context: Context, private val scope: CoroutineScope) {
         runCatching {
             val target = cacheFile(file)
             target.parentFile?.mkdirs()
-            target.writeText(pages.joinToString(PAGE_SEPARATOR) { it.joinToString("\n") })
+            // Nom provisoire : un arrêt en pleine écriture laissait un texte incomplet, repris ensuite tel quel.
+            val tmp = File(target.path + ".tmp")
+            tmp.writeText(pages.joinToString(PAGE_SEPARATOR) { it.joinToString("\n") })
+            if (!tmp.renameTo(target)) tmp.delete()
         }
     }
 

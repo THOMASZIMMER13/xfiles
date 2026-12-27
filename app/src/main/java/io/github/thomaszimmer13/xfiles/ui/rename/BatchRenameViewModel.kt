@@ -91,8 +91,8 @@ class BatchRenameViewModel(application: Application) : AndroidViewModel(applicat
         val app = getApplication<Application>()
         viewModelScope.launch {
             try {
-                val done = withContext(Dispatchers.IO) { BatchRename.apply(s.plan) }
-                done.forEach { d -> if (File(d.newPath).isDirectory) container.preferences.onPathRenamed(d.oldPath, d.newPath) }
+                val done = withContext(Dispatchers.IO) { BatchRename.apply(s.plan, container.renameJournal) }
+                container.preferences.onPathsRenamed(done.map { it.oldPath to it.newPath })
                 container.feedback.success()
                 _state.update { it.copy(working = false, done = done) }
                 announcer.announce(app.resources.getQuantityString(R.plurals.rename_done, done.size, done.size))
@@ -112,8 +112,8 @@ class BatchRenameViewModel(application: Application) : AndroidViewModel(applicat
         val app = getApplication<Application>()
         viewModelScope.launch {
             try {
-                withContext(Dispatchers.IO) { BatchRename.undo(done) }
-                done.forEach { d -> if (File(d.oldPath).isDirectory) container.preferences.onPathRenamed(d.newPath, d.oldPath) }
+                withContext(Dispatchers.IO) { BatchRename.undo(done, container.renameJournal) }
+                container.preferences.onPathsRenamed(done.map { it.newPath to it.oldPath })
                 _state.update { it.copy(working = false, done = null) }
                 announcer.announce(app.getString(R.string.rename_undone))
             } catch (e: kotlinx.coroutines.CancellationException) {

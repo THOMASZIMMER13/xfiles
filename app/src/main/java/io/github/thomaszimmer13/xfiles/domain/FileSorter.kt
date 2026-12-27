@@ -35,7 +35,8 @@ object FileSorter {
         val collator: Collator = Collator.getInstance(Locale.FRANCE).apply { strength = Collator.SECONDARY }
         val keys = HashMap<String, java.text.CollationKey>(items.size * 2)
         val byName = Comparator<FileItem> { a, b ->
-            keys.getOrPut(a.name) { collator.getCollationKey(a.name) }.compareTo(keys.getOrPut(b.name) { collator.getCollationKey(b.name) })
+            keys.getOrPut(a.name) { collator.getCollationKey(naturalKey(a.name)) }
+                .compareTo(keys.getOrPut(b.name) { collator.getCollationKey(naturalKey(b.name)) })
         }
         val criterion: Comparator<FileItem> = when (options.key) {
             SortKey.NAME -> byName
@@ -47,6 +48,16 @@ object FileSorter {
         val ordered = if (options.descending) criterion.reversed() else criterion
         return items.sortedWith(compareBy<FileItem> { !it.isDirectory }.then(ordered))
     }
+
+    private val digits = Regex("[0-9]+")
+
+    /**
+     * Nom dont les nombres sont complétés par des zéros, pour un ordre naturel : « Chapitre 2 » avant
+     * « Chapitre 10 » (livres audio, épisodes, photos).
+     */
+    fun naturalKey(name: String): String = digits.replace(name) { it.value.trimStart('0').padStart(NUMBER_WIDTH, '0') }
+
+    private const val NUMBER_WIDTH = 20
 
     private fun extension(item: FileItem): String =
         if (item.isDirectory) "" else item.name.substringAfterLast('.', "").lowercase(Locale.ROOT)

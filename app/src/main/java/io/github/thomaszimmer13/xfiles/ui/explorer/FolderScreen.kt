@@ -156,7 +156,7 @@ fun FolderScreen(
     )
 
     // Retour arrière en mode sélection : on quitte seulement la sélection, pas le dossier.
-    BackHandler(enabled = state.selecting) { viewModel.endSelection(moveFocusToTitle = false) }
+    BackHandler(enabled = state.selecting && pane.isActive) { viewModel.endSelection(moveFocusToTitle = false) }
 
     // Tant que le ViewModel n'a pas basculé sur ce chemin, on n'affiche rien de l'ancien dossier.
     val ready = state.path == path

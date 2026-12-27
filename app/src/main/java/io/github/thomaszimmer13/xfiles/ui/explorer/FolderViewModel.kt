@@ -106,8 +106,11 @@ class FolderViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch {
             preferences.sortOptions.collect { options ->
                 val previous = _state.value.sort
-                val sorted = sorted(rawItems, options)
-                _state.update { it.copy(sort = options, items = sorted) }
+                val raw = rawItems
+                val sorted = sorted(raw, options)
+                // Dossier lu pendant ce tri (au démarrage surtout) : sa liste est gardée, celle-ci est périmée
+                // et afficherait un dossier vide (audit A-13).
+                _state.update { if (raw === rawItems) it.copy(sort = options, items = sorted) else it.copy(sort = options, items = FileSorter.sort(rawItems, options)) }
                 // Afficher ou masquer les fichiers cachés demande de relire le dossier.
                 val path = _state.value.path
                 if (path != null && previous.showHidden != options.showHidden) reload(path)
@@ -195,12 +198,16 @@ class FolderViewModel(application: Application) : AndroidViewModel(application) 
 
     /** Contenu relu sans passer par l'état « Chargement… », pour ne pas faire perdre le focus. */
     private suspend fun refreshQuietly(path: String) {
-        rawItems = fileSource.list(path, includeHidden = _state.value.sort.showHidden)
-        val present = rawItems.mapTo(HashSet()) { it.path }
+        val items = fileSource.list(path, includeHidden = _state.value.sort.showHidden)
+        val present = items.mapTo(HashSet()) { it.path }
         val options = _state.value.sort
-        val sorted = sorted(rawItems, options)
+        val sorted = sorted(items, options)
+        // On a changé de dossier pendant la lecture : ce contenu n'est plus celui à afficher (audit A-13).
+        if (_state.value.path != path) return
+        rawItems = items
         _state.update {
-            it.copy(items = if (it.sort == options) sorted else FileSorter.sort(rawItems, it.sort), error = false, selected = it.selected intersect present)
+            if (it.path != path) it
+            else it.copy(items = if (it.sort == options) sorted else FileSorter.sort(items, it.sort), error = false, selected = it.selected intersect present)
         }
     }
 
@@ -447,7 +454,7 @@ class FolderViewModel(application: Application) : AndroidViewModel(application) 
             val file = java.io.File(parent, name)
             val ok = withContext(Dispatchers.IO) { runCatching { file.createNewFile() }.getOrDefault(false) }
             if (ok) {
-                refreshQuietly(parent)
+                refreshSafely(parent)
                 announcer.announce(app.getString(R.string.text_file_created, name))
                 then(file.path)
             } else {
@@ -462,7 +469,8 @@ class FolderViewModel(application: Application) : AndroidViewModel(application) 
             val app = getApplication<Application>()
             try {
                 val renamed = fileSource.rename(item.path, newName)
-                if (item.isDirectory) preferences.onPathRenamed(item.path, renamed)
+                // Favoris, récents et positions de lecture suivent, pour un fichier aussi (audit A-14).
+                preferences.onPathRenamed(item.path, renamed)
                 refreshQuietly(parent)
                 _state.update { it.copy(focusRequest = FocusRequest.Item(renamed)) }
                 announcer.announce(app.getString(R.string.renamed, newName))

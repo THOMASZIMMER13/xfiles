@@ -64,15 +64,19 @@ class LocalTrash(
             setProperty(KEY_PATH, source.path)
             setProperty(KEY_DELETED_AT, deletedAt.toString())
         }
-        try {
-            infoFile.outputStream().use { props.store(it, null) }
-        } catch (_: Exception) {
-            fail(Reason.DENIED, path)
-        }
-        val stored = File(files, id)
-        if (!source.renameTo(stored)) {
-            infoFile.delete()
-            fail(if (source.parentFile?.canWrite() == false) Reason.DENIED else Reason.FAILED, path)
+        // Fiche et élément posés ensemble : une lecture de la corbeille au milieu prendrait la fiche pour
+        // orpheline, l'effacerait, et l'élément deviendrait invisible (audit A-07).
+        synchronized(lock) {
+            try {
+                infoFile.outputStream().use { props.store(it, null) }
+            } catch (_: Exception) {
+                infoFile.delete()
+                fail(Reason.DENIED, path)
+            }
+            if (!source.renameTo(File(files, id))) {
+                infoFile.delete()
+                fail(if (source.parentFile?.canWrite() == false) Reason.DENIED else Reason.FAILED, path)
+            }
         }
         return entryOf(trashDir, id, source.path, deletedAt)
     }
@@ -82,7 +86,7 @@ class LocalTrash(
         trashDirs().flatMap { dir -> entriesIn(dir) }.sortedByDescending { it.deletedAt }
 
     fun count(): Int = trashDirs().sumOf { dir ->
-        File(dir, INFO).list()?.count { it.endsWith(".properties") } ?: 0
+        File(dir, FILES).list()?.size ?: 0
     }
 
     /**
@@ -152,9 +156,26 @@ class LocalTrash(
 
     private fun trashDirs(): List<File> = volumeRoots().map { File(it, DIR_NAME) }.filter { it.isDirectory }
 
+    private val lock = Any()
+
+    /**
+     * Éléments d'une corbeille. Ceux dont la fiche manque ou est illisible (disque plein, coupure de courant)
+     * sont listés quand même, à restaurer à la racine du volume : sans cela ils occuperaient de la place
+     * sans jamais apparaître.
+     */
     private fun entriesIn(dir: File): List<TrashEntry> {
+        val known = describedIn(dir)
+        val ids = known.mapTo(HashSet()) { it.id }
+        val orphans = File(dir, FILES).list().orEmpty().filter { it !in ids }.map { id ->
+            val deletedAt = id.substringBefore('-').toLongOrNull() ?: clock()
+            entryOf(dir, id, File(dir.parentFile, "$ORPHAN_PREFIX$id").path, deletedAt)
+        }
+        return known + orphans
+    }
+
+    private fun describedIn(dir: File): List<TrashEntry> = synchronized(lock) {
         val infos = File(dir, INFO).listFiles { f -> f.name.endsWith(".properties") } ?: return emptyList()
-        return infos.mapNotNull { infoFile ->
+        infos.mapNotNull { infoFile ->
             val id = infoFile.name.removeSuffix(".properties")
             val props = Properties()
             runCatching { infoFile.inputStream().use { props.load(it) } }.getOrNull() ?: return@mapNotNull null
@@ -193,6 +214,9 @@ class LocalTrash(
         /** Nom du dossier caché, à la racine de chaque volume. Il n'apparaît jamais dans Explorer. */
         const val DIR_NAME = ".xfiles-corbeille"
         const val RETENTION_DAYS = 30
+
+        /** Nom donné à un élément dont la fiche est perdue. */
+        const val ORPHAN_PREFIX = "Élément récupéré "
         val RETENTION_MS: Long = TimeUnit.DAYS.toMillis(RETENTION_DAYS.toLong())
         private const val KEY_PATH = "path"
         private const val KEY_DELETED_AT = "deletedAt"

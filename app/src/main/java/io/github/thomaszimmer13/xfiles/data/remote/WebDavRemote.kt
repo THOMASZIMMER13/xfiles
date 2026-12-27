@@ -42,6 +42,12 @@ class WebDavRemote(private val server: RemoteServer) : RemoteClient {
         .readTimeout(60, TimeUnit.SECONDS)
         .writeTimeout(60, TimeUnit.SECONDS)
         .followRedirects(true)
+        // Une redirection ne doit pas faire passer en clair ce qui était chiffré, ni sortir du réseau local en clair.
+        .addNetworkInterceptor { chain ->
+            val url = chain.request().url
+            if (!url.isHttps && (server.secure || !LocalNetwork.isLocalHost(url.host))) throw RemoteException(RemoteException.Reason.CLEARTEXT, url.host)
+            chain.proceed(chain.request())
+        }
         .apply {
             if (!server.anonymous) {
                 val credentials = Credentials.basic(server.username, server.password, Charsets.UTF_8)
@@ -110,6 +116,8 @@ class WebDavRemote(private val server: RemoteServer) : RemoteClient {
     private fun <T> execute(request: Request, path: String, block: (Response) -> T): T {
         val response = try {
             http.newCall(request).execute()
+        } catch (e: RemoteException) {
+            throw e
         } catch (e: javax.net.ssl.SSLException) {
             throw RemoteException(RemoteException.Reason.TLS, e.message, e)
         } catch (e: java.net.UnknownHostException) {
@@ -148,12 +156,18 @@ class WebDavRemote(private val server: RemoteServer) : RemoteClient {
          * peuvent être relatifs (« /dav/a.txt ») ou absolus (« https://nas.local/dav/a.txt », N-02).
          */
         fun parseMultistatus(xml: java.io.InputStream, path: String, selfEncodedPath: String): List<RemoteEntry> {
-            val doc = DocumentBuilderFactory.newInstance().apply {
+            val builder = DocumentBuilderFactory.newInstance().apply {
                 isNamespaceAware = true
-                // Réponse d'un serveur : ni DTD ni entités externes (XXE).
-                setFeature("http://apache.org/xml/features/disallow-doctype-decl", true)
+                // Réponse d'un serveur : ni DTD ni entités externes (XXE). L'analyseur d'Android ne connaît pas
+                // cette option et lance une erreur : WebDAV y était inutilisable (audit A-09). Il ignore les
+                // entités ; le contrôle ci-dessous refuse de toute façon toute réponse avec un DOCTYPE.
+                runCatching { setFeature("http://apache.org/xml/features/disallow-doctype-decl", true) }
                 isExpandEntityReferences = false
-            }.newDocumentBuilder().parse(xml)
+            }.newDocumentBuilder()
+            // Aucune ressource extérieure, quel que soit l'analyseur.
+            builder.setEntityResolver { _, _ -> org.xml.sax.InputSource(java.io.StringReader("")) }
+            val doc = builder.parse(xml)
+            if (doc.doctype != null) throw IOException("DOCTYPE refusé")
             val responses = doc.getElementsByTagNameNS("DAV:", "response")
             val self = selfEncodedPath.trimEnd('/')
             return (0 until responses.length).mapNotNull { i ->

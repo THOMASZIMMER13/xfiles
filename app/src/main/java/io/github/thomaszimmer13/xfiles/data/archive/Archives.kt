@@ -4,10 +4,10 @@ import io.github.thomaszimmer13.xfiles.data.fs.deleteRecursivelyNoFollow
 import io.github.thomaszimmer13.xfiles.data.fs.walkNoLinks
 import io.github.thomaszimmer13.xfiles.data.source.FileOperationException
 import io.github.thomaszimmer13.xfiles.data.source.FileOperationException.Reason
+import io.github.thomaszimmer13.xfiles.data.transfer.DiskLimits
 import io.github.thomaszimmer13.xfiles.data.transfer.TransferCancelledException
 import io.github.thomaszimmer13.xfiles.data.transfer.TransferListener
 import io.github.thomaszimmer13.xfiles.data.transfer.copyStream
-import io.github.thomaszimmer13.xfiles.domain.NameValidator
 import net.lingala.zip4j.io.inputstream.ZipInputStream as Zip4jInputStream
 import net.lingala.zip4j.io.outputstream.ZipOutputStream as Zip4jOutputStream
 import net.lingala.zip4j.model.ZipParameters
@@ -98,7 +98,7 @@ object Archives {
             return try {
                 withImplicitFolders(
                     net.lingala.zip4j.ZipFile(path).fileHeaders.mapNotNull { h ->
-                        val name = h.fileName.replace('\\', '/').trimEnd('/')
+                        val name = h.fileName.let(::norm)
                         if (name.isEmpty()) null else ArchiveEntry(name, h.isDirectory, if (h.isDirectory) 0 else h.uncompressedSize, h.lastModifiedTimeEpoch)
                     },
                 )
@@ -161,7 +161,7 @@ object Archives {
         // Fichier seul compressé (« notes.txt.gz ») : on le décompresse à côté.
         if (format == ArchiveFormat.GZ || format == ArchiveFormat.BZ2 || format == ArchiveFormat.XZ) {
             val name = format.baseName(File(path).name)
-            val target = File(targetDir, NameValidator.uniqueName(name, targetDir.list()?.toList().orEmpty(), keepExtension = true))
+            val target = topLevelTarget(targetDir, name)
             try {
                 singleStream(path, format).use { input -> target.outputStream().use { copyStream(input, it, listener) } }
             } catch (e: Exception) {
@@ -172,7 +172,7 @@ object Archives {
         }
 
         val topName = prefix?.substringAfterLast('/') ?: format.baseName(File(path).name)
-        val top = File(targetDir, NameValidator.uniqueName(topName, targetDir.list()?.toList().orEmpty(), keepExtension = true))
+        val top = topLevelTarget(targetDir, topName)
         val base = prefix?.substringBeforeLast('/', "")?.let { if (it.isEmpty()) "" else "$it/" } ?: ""
         var made = false
         try {
@@ -213,7 +213,8 @@ object Archives {
             }
             if (prefix == null && !top.exists()) top.mkdirs()
         } catch (e: Exception) {
-            deleteRecursivelyNoFollow(top)
+            // [top] vient d'être créé ici (topLevelTarget garantit qu'il n'existait pas).
+            deleteRecursivelyNoFollow(top, targetDir)
             throw translate(e, password)
         }
         return top.path
@@ -222,6 +223,7 @@ object Archives {
     /**
      * Crée [target] au format [format] avec [sources] (fichiers et dossiers, contenu compris).
      * [password] : chiffrement AES-256, pour le zip uniquement.
+     * @return nombre de dossiers illisibles, absents de l'archive.
      */
     fun compress(
         format: CreateFormat,
@@ -229,15 +231,13 @@ object Archives {
         target: File,
         listener: TransferListener = TransferListener.NONE,
         password: String? = null,
-    ) {
-        if (format == CreateFormat.ZIP && password.isNullOrEmpty()) {
-            ZipArchive.compress(sources, target, listener)
-            return
-        }
+    ): Int {
+        if (format == CreateFormat.ZIP && password.isNullOrEmpty()) return ZipArchive.compress(sources, target, listener)
+        var unreadable = 0
         try {
             when (format) {
                 CreateFormat.ZIP -> Zip4jOutputStream(target.outputStream().buffered(), password!!.toCharArray()).use { out ->
-                    forEachSource(sources) { file, relative ->
+                    forEachSource(sources, { unreadable++ }) { file, relative ->
                         if (listener.isCancelled) throw TransferCancelledException()
                         val params = ZipParameters().apply {
                             fileNameInZip = if (file.isDirectory) "$relative/" else relative
@@ -252,7 +252,7 @@ object Archives {
                     }
                 }
                 CreateFormat.SEVEN_Z -> SevenZOutputFile(target).use { out ->
-                    forEachSource(sources) { file, relative ->
+                    forEachSource(sources, { unreadable++ }) { file, relative ->
                         if (listener.isCancelled) throw TransferCancelledException()
                         out.putArchiveEntry(out.createArchiveEntry(file, relative))
                         if (file.isFile) {
@@ -273,7 +273,7 @@ object Archives {
                 CreateFormat.TAR_GZ -> TarArchiveOutputStream(GzipCompressorOutputStream(target.outputStream().buffered())).use { out ->
                     out.setLongFileMode(TarArchiveOutputStream.LONGFILE_POSIX)
                     out.setBigNumberMode(TarArchiveOutputStream.BIGNUMBER_POSIX)
-                    forEachSource(sources) { file, relative ->
+                    forEachSource(sources, { unreadable++ }) { file, relative ->
                         if (listener.isCancelled) throw TransferCancelledException()
                         out.putArchiveEntry(TarArchiveEntry(file, if (file.isDirectory) "$relative/" else relative))
                         if (file.isFile) file.inputStream().use { copyStream(it, out, listener) }
@@ -284,8 +284,9 @@ object Archives {
         } catch (e: Exception) {
             target.delete()
             if (e is TransferCancelledException) throw e
-            throw FileOperationException(Reason.FAILED, target.path)
+            throw FileOperationException(DiskLimits.reasonOf(e) ?: Reason.FAILED, target.path)
         }
+        return unreadable
     }
 
     /** Nom de l'archive à créer : « Facture.7z », « Projet.tar.gz », « Archive.zip »… sans doublon. */
@@ -328,7 +329,7 @@ object Archives {
                     builder.get().use { z ->
                         while (true) {
                             val e = z.nextEntry ?: break
-                            val name = e.name.orEmpty().replace('\\', '/').trimEnd('/')
+                            val name = norm(e.name.orEmpty())
                             if (name.isEmpty()) continue
                             val time = if (e.hasLastModifiedDate) e.lastModifiedDate.time else 0L
                             onEntry(StreamEntry(name, e.isDirectory, time, e.size) { if (e.isDirectory) null else z.getInputStream(e) })
@@ -338,9 +339,9 @@ object Archives {
                 ArchiveFormat.TAR, ArchiveFormat.TAR_GZ, ArchiveFormat.TAR_BZ2, ArchiveFormat.TAR_XZ -> {
                     val raw = file.inputStream().buffered()
                     val decompressed: InputStream = when (format) {
-                        ArchiveFormat.TAR_GZ -> GzipCompressorInputStream(raw)
-                        ArchiveFormat.TAR_BZ2 -> BZip2CompressorInputStream(raw)
-                        ArchiveFormat.TAR_XZ -> XZCompressorInputStream(raw)
+                        ArchiveFormat.TAR_GZ -> GzipCompressorInputStream(raw, true)
+                        ArchiveFormat.TAR_BZ2 -> BZip2CompressorInputStream(raw, true)
+                        ArchiveFormat.TAR_XZ -> XZCompressorInputStream(raw, true)
                         else -> raw
                     }
                     TarArchiveInputStream(decompressed).use { tar -> readSequential(tar, onEntry) }
@@ -355,11 +356,11 @@ object Archives {
                     LibArchive.read(path, password, formats) { e, input ->
                         // Liens et fichiers spéciaux : jamais extraits (un lien pourrait mener hors du dossier).
                         if (e.type == LibArchive.TYPE_OTHER) return@read
-                        val name = e.name.replace('\\', '/').trimEnd('/')
+                        val name = norm(e.name)
                         if (name.isEmpty()) return@read
                         if (withContent && e.encrypted && !e.isDirectory) throw FileOperationException(Reason.ENCRYPTED_UNSUPPORTED, path)
                         if (e.type == LibArchive.TYPE_HARDLINK) {
-                            val target = e.link?.replace('\\', '/')?.trimEnd('/') ?: return@read
+                            val target = e.link?.let(::norm)?.ifEmpty { null } ?: return@read
                             onEntry(StreamEntry(name, false, e.time, sizes[target] ?: 0, linkTo = target) { null })
                             return@read
                         }
@@ -370,13 +371,19 @@ object Archives {
             }
         } catch (e: Exception) {
             throw translate(e, password)
+        } catch (_: OutOfMemoryError) {
+            // 7z ou xz annonçant un dictionnaire démesuré : refusé, sans arrêter l'app.
+            throw FileOperationException(Reason.TOO_BIG, path)
         }
     }
+
+    /** Nom simplifié d'un élément, ou vide s'il doit être ignoré (voir [cleanEntryName]). */
+    private fun norm(raw: String): String = cleanEntryName(raw.replace('\\', '/')).orEmpty()
 
     private fun readSequential(input: ArchiveInputStream<*>, onEntry: (StreamEntry) -> Unit) {
         while (true) {
             val e = input.nextEntry ?: break
-            val name = e.name.replace('\\', '/').trimEnd('/')
+            val name = norm(e.name)
             if (name.isEmpty()) continue
             // Le contenu se lit directement dans le flux de l'archive ; on ne le ferme pas ici.
             onEntry(StreamEntry(name, e.isDirectory, e.lastModifiedDate?.time ?: 0L, e.size) { if (e.isDirectory) null else NonClosing(input) })
@@ -387,7 +394,7 @@ object Archives {
         Zip4jInputStream(file.inputStream().buffered(), password?.toCharArray()).use { zip ->
             while (true) {
                 val h = zip.nextEntry ?: break
-                val name = h.fileName.replace('\\', '/').trimEnd('/')
+                val name = norm(h.fileName)
                 if (name.isEmpty()) continue
                 if (h.isEncrypted && password == null) throw FileOperationException(Reason.ENCRYPTED, file.path)
                 onEntry(StreamEntry(name, h.isDirectory, h.lastModifiedTimeEpoch, h.uncompressedSize) { if (h.isDirectory) null else NonClosing(zip) })
@@ -435,10 +442,10 @@ object Archives {
         return entries.values.toList()
     }
 
-    private fun forEachSource(sources: List<File>, block: (File, String) -> Unit) {
+    private fun forEachSource(sources: List<File>, onUnreadable: (File) -> Unit, block: (File, String) -> Unit) {
         for (source in sources) {
             val base = source.parentFile ?: continue
-            source.walkNoLinks().forEach { file -> block(file, file.relativeTo(base).invariantSeparatorsPath) }
+            source.walkNoLinks(onUnreadable).forEach { file -> block(file, file.relativeTo(base).invariantSeparatorsPath) }
         }
     }
 

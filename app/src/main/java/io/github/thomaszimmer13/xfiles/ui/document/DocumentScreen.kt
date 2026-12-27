@@ -120,6 +120,10 @@ fun DocumentScreen(
     val context = LocalContext.current
     val launcher = rememberFileLauncher(onRoute = onOpen, onProblem = viewModel::announce)
     val file = remember(path) { File(path) }
+    // Copie de passage (serveur, coffre, archive) : une modification ou un texte enregistré « à côté » serait
+    // annoncé comme réussi, puis effacé avec le cache (audit A-19). Ces commandes n'y sont pas proposées.
+    val appContext = LocalContext.current.applicationContext
+    val temporary = remember(path) { io.github.thomaszimmer13.xfiles.data.fs.Ephemeral.isEphemeral(path, appContext.cacheDir) }
     val doc = state.document
 
     var searching by rememberSaveable { mutableStateOf(false) }
@@ -204,13 +208,13 @@ fun DocumentScreen(
                     if (doc != null) {
                         DropdownMenuItem(text = { Text(stringResource(R.string.doc_text_size)) }, onClick = { menu = false; dialog = DIALOG_SCALE })
                     }
-                    if (doc != null && DocumentReader.editable(file.name)) {
+                    if (doc != null && !temporary && DocumentReader.editable(file.name)) {
                         DropdownMenuItem(text = { Text(stringResource(R.string.doc_edit)) }, onClick = { menu = false; onOpen(Routes.editor(path)) })
                     }
                     state.ocr?.takeIf { !it.running && it.done < it.total }?.let {
                         DropdownMenuItem(text = { Text(stringResource(R.string.ocr_restart)) }, onClick = { menu = false; viewModel.startOcr() })
                     }
-                    if (doc != null && state.ocr?.running == false) {
+                    if (doc != null && !temporary && state.ocr?.running == false) {
                         DropdownMenuItem(text = { Text(stringResource(R.string.ocr_save_text)) }, onClick = { menu = false; viewModel.saveRecognizedText() })
                     }
                     DropdownMenuItem(text = { Text(stringResource(R.string.action_open_with)) }, onClick = { menu = false; launcher.openWith(path, file.name) })
@@ -235,7 +239,7 @@ fun DocumentScreen(
 
         (modelState as? OcrModelState.Downloading)?.let { d ->
             ProgressLine(
-                label = stringResource(R.string.ocr_downloading, (d.fraction * 100).toInt()),
+                label = stringResource(R.string.ocr_downloading, io.github.thomaszimmer13.xfiles.a11y.ProgressSpeech.tenths(d.fraction)),
                 fraction = d.fraction,
                 action = stringResource(R.string.action_cancel),
                 onAction = viewModel::cancelDownload,

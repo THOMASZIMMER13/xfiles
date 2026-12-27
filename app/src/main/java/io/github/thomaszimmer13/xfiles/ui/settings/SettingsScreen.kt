@@ -301,7 +301,7 @@ private fun OcrModelRow(state: OcrModelState, size: String, onDownload: () -> Un
     val label = stringResource(R.string.settings_ocr)
     val value = when (state) {
         OcrModelState.Missing -> stringResource(R.string.settings_ocr_missing, size)
-        is OcrModelState.Downloading -> stringResource(R.string.ocr_downloading, (state.fraction * 100).toInt())
+        is OcrModelState.Downloading -> stringResource(R.string.ocr_downloading, io.github.thomaszimmer13.xfiles.a11y.ProgressSpeech.tenths(state.fraction))
         OcrModelState.Ready -> stringResource(R.string.settings_ocr_ready, size)
         is OcrModelState.Failed -> stringResource(R.string.settings_ocr_failed)
     }

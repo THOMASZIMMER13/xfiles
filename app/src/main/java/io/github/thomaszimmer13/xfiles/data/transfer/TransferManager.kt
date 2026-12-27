@@ -17,6 +17,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -24,11 +25,18 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
-enum class TransferKind { COPY, MOVE, EXTRACT, COMPRESS, IMPORT }
+enum class TransferKind {
+    COPY, MOVE, EXTRACT, COMPRESS, IMPORT,
+
+    /** Échange avec un serveur, un compte ou un coffre : [TransferProgress.subject] est la phrase complète. */
+    REMOTE,
+}
 
 /** Où en est l'opération en cours (affichée dans l'app et dans la notification). */
 data class TransferProgress(
@@ -47,10 +55,10 @@ data class TransferProgress(
 /** Fin d'une opération : message à annoncer, dossier concerné, élément sur lequel poser le focus. */
 data class TransferOutcome(val message: String, val targetDir: String, val focusPath: String?, val failed: Boolean = false)
 
-/** Question posée quand un nom existe déjà : [othersRemaining] conflits suivent celui-ci. */
 /** Archive qui se décompresse en une taille démesurée : confirmation demandée (bombe possible). */
 data class LargePrompt(val name: String, val declaredBytes: Long, val archiveBytes: Long)
 
+/** Question posée quand un nom existe déjà : [othersRemaining] conflits suivent celui-ci. */
 data class ConflictPrompt(val name: String, val isDirectory: Boolean, val folder: String, val othersRemaining: Int)
 
 data class ConflictAnswer(val choice: ConflictChoice?, val applyToAll: Boolean) {
@@ -95,8 +103,12 @@ class TransferManager(
 
     val isBusy: Boolean get() = job?.isActive == true
 
+    /** Échange distant en cours : interrompu par annulation de sa coroutine. */
+    @Volatile private var remoteWork: Job? = null
+
     fun cancel() {
         cancelRequested = true
+        remoteWork?.cancel()
         pendingConflict?.complete(ConflictAnswer(null, false))
         pendingLarge?.complete(false)
     }
@@ -112,6 +124,63 @@ class TransferManager(
         android.system.Os.stat(a.path).st_dev == android.system.Os.stat(b.path).st_dev
     } catch (_: Exception) {
         false
+    }
+
+    /**
+     * Échange avec un serveur, un compte ou un coffre (audit A-11) : comme une copie locale, il continue quand
+     * on quitte le dossier ou l'app, se voit et s'annule de partout. [block] reçoit de quoi signaler
+     * l'avancement (fait, total) et renvoie le message de fin (null : rien à dire).
+     * @return faux si une opération est déjà en cours.
+     */
+    fun launchRemote(label: String, onError: (Throwable) -> String, block: suspend ((Long, Long) -> Unit) -> String?): Boolean {
+        if (isBusy) return false
+        cancelRequested = false
+        _progress.value = TransferProgress(TransferKind.REMOTE, label, "", totalBytes = 0)
+        job = scope.launch {
+            _messages.emit(label)
+            val slow = launch {
+                delay(800)
+                TransferService.start(app)
+            }
+            var lastPublish = 0L
+            val outcome = try {
+                kotlinx.coroutines.supervisorScope {
+                    val work = async {
+                        block { done, total ->
+                            val now = System.currentTimeMillis()
+                            if (now - lastPublish >= 250) {
+                                lastPublish = now
+                                _progress.update { it?.copy(doneBytes = done, totalBytes = total.coerceAtLeast(0)) }
+                            }
+                        }
+                    }
+                    remoteWork = work
+                    if (cancelRequested) work.cancel()
+                    work.await()?.let { TransferOutcome(it, "", null) }
+                }.also { if (it != null) feedback?.success() }
+            } catch (e: CancellationException) {
+                if (!cancelRequested) throw e
+                TransferOutcome(app.getString(R.string.remote_cancelled), "", null)
+            } catch (e: Exception) {
+                feedback?.failure()
+                TransferOutcome(onError(e), "", null, failed = true)
+            } finally {
+                slow.cancel()
+                remoteWork = null
+            }
+            lastOutcome = outcome
+            _progress.value = null
+            if (outcome != null) {
+                _messages.emit(outcome.message)
+                _outcomes.emit(outcome)
+            }
+        }
+        return true
+    }
+
+    /** Attend la fin de l'opération en cours, s'il y en a une. */
+    suspend fun awaitIdle() {
+        _progress.first { it == null }
     }
 
     /** Colle le presse-papiers dans [dir]. Renvoie false si une opération est déjà en cours. */
@@ -205,8 +274,9 @@ class TransferManager(
                 Archives.uniqueArchiveName(name.trim() + format.extension, existing, format)
             }
             val target = File(dir, archiveName)
-            Archives.compress(format, files, target, tracker, password)
-            TransferOutcome(app.getString(R.string.compressed, archiveName, folder), targetDir, target.path)
+            val unreadable = Archives.compress(format, files, target, tracker, password)
+            val message = listOfNotNull(app.getString(R.string.compressed, archiveName, folder), unreadableText(unreadable)).joinToString(" ")
+            TransferOutcome(message, targetDir, target.path)
         }
     }
 
@@ -214,23 +284,27 @@ class TransferManager(
     fun import(uris: List<Uri>, targetDir: String, folder: String): Boolean {
         val resolver = app.contentResolver
         data class Incoming(val uri: Uri, val name: String, val size: Long)
-        val incoming = uris.mapIndexed { index, uri ->
-            var name: String? = null
-            var size = -1L
-            runCatching {
-                resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { c ->
-                    if (c.moveToFirst()) {
-                        name = c.getString(0)
-                        if (!c.isNull(1)) size = c.getLong(1)
+        // Noms et tailles demandés aux autres apps hors du fil principal : une app lente figerait XFiles.
+        val incoming by lazy {
+            uris.mapIndexed { index, uri ->
+                var name: String? = null
+                var size = -1L
+                runCatching {
+                    resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { c ->
+                        if (c.moveToFirst()) {
+                            name = c.getString(0)
+                            if (!c.isNull(1)) size = c.getLong(1)
+                        }
                     }
                 }
+                fun valid(n: String) = NameValidator.check(n, emptyList()) is io.github.thomaszimmer13.xfiles.domain.NameCheck.Valid
+                val clean = name?.replace('/', '_')?.takeIf(::valid)
+                    ?: uri.lastPathSegment?.substringAfterLast('/')?.takeIf(::valid)
+                    ?: app.getString(R.string.import_default_name, index + 1)
+                Incoming(uri, clean, size)
             }
-            val clean = name?.replace('/', '_')?.takeIf { NameValidator.check(it, emptyList()) is io.github.thomaszimmer13.xfiles.domain.NameCheck.Valid }
-                ?: uri.lastPathSegment?.substringAfterLast('/')?.takeIf { NameValidator.check(it, emptyList()) is io.github.thomaszimmer13.xfiles.domain.NameCheck.Valid }
-                ?: app.getString(R.string.import_default_name, index + 1)
-            Incoming(uri, clean, size)
         }
-        val subject = subjectFor(incoming.size, incoming.firstOrNull()?.name.orEmpty())
+        val subject = app.resources.getQuantityString(R.plurals.items_count, uris.size, uris.size)
         return launchJob(TransferKind.IMPORT, subject, folder, total = { incoming.sumOf { it.size.coerceAtLeast(0) } }) { tracker ->
             val dir = File(targetDir)
             if (!dir.isDirectory || !dir.canWrite()) throw FileOperationException(FileOperationException.Reason.DENIED, targetDir)
@@ -247,17 +321,16 @@ class TransferManager(
                 val target = File(dir, NameValidator.uniqueName(item.name, dir.list()?.toList().orEmpty(), keepExtension = true))
                 try {
                     val input = resolver.openInputStream(item.uri) ?: throw FileOperationException(FileOperationException.Reason.NOT_FOUND, item.name)
-                    input.use { i -> target.outputStream().use { copyStream(i, it, tracker) } }
+                    input.use { i -> transfer.writeSafely(target) { tmp -> tmp.outputStream().use { copyStream(i, it, tracker) } } }
                     saved += target.path
                 } catch (e: TransferCancelledException) {
-                    target.delete()
                     throw e
                 } catch (e: CancellationException) {
-                    target.delete()
                     throw e
-                } catch (_: Exception) {
-                    target.delete()
+                } catch (e: Exception) {
                     failed++
+                    // Disque plein : inutile d'essayer les suivants, et la raison est dite.
+                    if (saved.isEmpty()) DiskLimits.reasonOf(e)?.let { throw FileOperationException(it, item.name) }
                 }
             }
             val res = app.resources
@@ -268,6 +341,10 @@ class TransferManager(
             TransferOutcome(message, targetDir, saved.firstOrNull(), failed = saved.isEmpty())
         }
     }
+
+    /** « 2 dossiers illisibles n'ont pas été copiés. », ou null. */
+    private fun unreadableText(count: Int): String? =
+        if (count > 0) app.resources.getQuantityString(R.plurals.unreadable_folders, count, count) else null
 
     private fun subjectFor(count: Int, firstName: String): String =
         if (count == 1) firstName else app.resources.getQuantityString(R.plurals.items_count, count, count)
@@ -327,6 +404,8 @@ class TransferManager(
                 throw e
             } catch (e: Exception) {
                 TransferOutcome(app.getString(R.string.op_failed, subject), "", null, failed = true)
+            } catch (_: OutOfMemoryError) {
+                TransferOutcome(app.getString(R.string.op_failed, subject), "", null, failed = true)
             } finally {
                 slow.cancel()
                 _conflict.value = null
@@ -345,7 +424,7 @@ class TransferManager(
         TransferKind.MOVE -> R.string.started_move
         TransferKind.EXTRACT -> R.string.started_extract
         TransferKind.COMPRESS -> R.string.started_compress
-        TransferKind.IMPORT -> R.string.started_import
+        TransferKind.IMPORT, TransferKind.REMOTE -> R.string.started_import
     }
 
     private val _large = MutableStateFlow<LargePrompt?>(null)
@@ -386,6 +465,9 @@ class TransferManager(
         var skipped = 0
         var alreadyHere = 0
         val failures = mutableListOf<FileOperationException.Reason>()
+        var unreadable = 0
+        // Éléments traités (déplacés, ignorés, déjà là) : ils quittent le presse-papiers, les autres y restent.
+        val settled = HashSet<String>()
 
         // Avant de commencer (N-08) : place libre et limite FAT32, annoncées clairement.
         val target = File(dir)
@@ -416,11 +498,13 @@ class TransferManager(
                 when (val result = transfer.transfer(item.path, dir, mode, choice, tracker)) {
                     is TransferResult.Done -> {
                         done += result.path
+                        unreadable += result.unreadable
                         if (mode == TransferMode.MOVE) preferences.onPathRenamed(item.path, result.path)
                     }
                     TransferResult.Skipped -> skipped++
                     TransferResult.AlreadyHere -> alreadyHere++
                 }
+                settled += item.path
             } catch (e: TransferCancelledException) {
                 cancelled = true
                 break
@@ -433,8 +517,11 @@ class TransferManager(
             }
         }
 
-        // Après un déplacement, les éléments ne sont plus à leur ancienne place : presse-papiers vidé.
-        if (mode == TransferMode.MOVE && !cancelled) clipboard.clear()
+        // Après un déplacement, les éléments déplacés ne sont plus à leur ancienne place : ils quittent le
+        // presse-papiers. Ceux qui restent (échec, annulation) y sont gardés pour réessayer.
+        if (mode == TransferMode.MOVE && clipboard.content.value == clip) {
+            clipboard.set(clip.items.filter { it.path !in settled }, mode)
+        }
 
         val message = buildList {
             if (cancelled) add(app.getString(R.string.operation_cancelled))
@@ -449,6 +536,7 @@ class TransferManager(
             } else if (failures.isNotEmpty()) {
                 add(res.getQuantityString(R.plurals.op_failures, failures.size, failures.size))
             }
+            unreadableText(unreadable)?.let(::add)
         }.joinToString(" ")
         return TransferOutcome(message, dir, done.firstOrNull(), failed = failures.isNotEmpty() && done.isEmpty())
     }

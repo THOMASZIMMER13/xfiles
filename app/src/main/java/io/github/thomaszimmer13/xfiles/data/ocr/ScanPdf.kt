@@ -33,7 +33,8 @@ object ScanPdf {
             doc.documentInformation.creator = "XFiles"
             val font = context.assets.open(FONT).use { PDType0Font.load(doc, it) }
             for (page in pages) {
-                val bitmap = BitmapFactory.decodeFile(page.image.path) ?: continue
+                // Une page illisible arrête tout : un PDF amputé d'une page passerait pour complet (audit A-22).
+                val bitmap = BitmapFactory.decodeFile(page.image.path) ?: throw java.io.IOException("page ${page.image.name}")
                 val scale = PAGE_WIDTH / bitmap.width
                 val pageHeight = bitmap.height * scale
                 val pdfPage = PDPage(PDRectangle(PAGE_WIDTH, pageHeight))

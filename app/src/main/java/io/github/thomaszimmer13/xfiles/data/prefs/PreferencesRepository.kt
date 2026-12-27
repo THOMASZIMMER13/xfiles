@@ -13,7 +13,11 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 
-private val Context.dataStore by preferencesDataStore(name = "settings")
+// Fichier abîmé (coupure de courant) : réglages par défaut, plutôt qu'un plantage à chaque démarrage.
+private val Context.dataStore by preferencesDataStore(
+    name = "settings",
+    corruptionHandler = androidx.datastore.core.handlers.ReplaceFileCorruptionHandler { androidx.datastore.preferences.core.emptyPreferences() },
+)
 
 /** Réglages persistants : tri, fichiers cachés, favoris (dossiers et fichiers), fichiers ouverts récemment. */
 class PreferencesRepository(private val context: Context) {
@@ -300,18 +304,32 @@ class PreferencesRepository(private val context: Context) {
         return result
     }
 
-    /** Après un renommage ou un déplacement : favoris et récents situés à [oldPath] ou en dessous suivent. */
-    suspend fun onPathRenamed(oldPath: String, newPath: String) {
-        fun follow(path: String) = when {
-            path == oldPath -> newPath
-            path.startsWith("$oldPath/") -> newPath + path.removePrefix(oldPath)
-            else -> path
+    /**
+     * Après un renommage ou un déplacement (fichier ou dossier) : favoris, récents, positions de lecture et
+     * de reprise situés à [oldPath] ou en dessous suivent.
+     */
+    suspend fun onPathRenamed(oldPath: String, newPath: String) = onPathsRenamed(listOf(oldPath to newPath))
+
+    /** Lot de renommages « ancien → nouveau », appliqués ensemble (a → b et b → a compris). */
+    suspend fun onPathsRenamed(moves: List<Pair<String, String>>) {
+        if (moves.isEmpty()) return
+        val exact = moves.toMap()
+        fun follow(path: String): String {
+            exact[path]?.let { return it }
+            val (old, new) = moves.firstOrNull { path.startsWith("${it.first}/") } ?: return path
+            return new + path.removePrefix(old)
         }
         context.dataStore.edit { prefs ->
             val current = prefs[Keys.FAVORITE_FOLDERS].orEmpty().split('\n').filter { it.isNotEmpty() }
             prefs[Keys.FAVORITE_FOLDERS] = current.joinToString("\n") { follow(it) }
             prefs[Keys.RECENT_FILES] = formatRecents(parseRecents(prefs[Keys.RECENT_FILES]).map { it.copy(path = follow(it.path)) })
             prefs[Keys.RECENT_FOLDERS] = formatRecents(parseRecents(prefs[Keys.RECENT_FOLDERS]).map { it.copy(path = follow(it.path)) })
+            for (key in listOf(Keys.DOC_POSITIONS, Keys.RESUME_POSITIONS)) {
+                prefs[key]?.let { raw ->
+                    prefs[key] = raw.lines().filter { it.isNotEmpty() }
+                        .joinToString("\n") { line -> follow(line.substringBefore('\t')) + "\t" + line.substringAfter('\t', "") }
+                }
+            }
         }
     }
 

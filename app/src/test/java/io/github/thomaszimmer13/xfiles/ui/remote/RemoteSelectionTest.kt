@@ -69,7 +69,15 @@ class RemoteSelectionTest {
     private fun show(): RemoteFolderViewModel {
         app.container.remote.connector = { FakeClient(files) }
         val viewModel = RemoteFolderViewModel(app)
-        compose.setContent { RemoteFolderScreen(serverId = ShizukuAccess.SERVER_ID, path = "/Docs", onOpen = {}, onBack = {}, viewModel = viewModel) }
+        // Créé ici : la fabrique d'AndroidX garderait l'application du test précédent.
+        val transferPanel = io.github.thomaszimmer13.xfiles.ui.transfer.TransferViewModel(app)
+        compose.setContent {
+            androidx.compose.foundation.layout.Column {
+                // Avancement et bilan des transferts : panneau commun à tous les écrans.
+                io.github.thomaszimmer13.xfiles.ui.transfer.TransferPanel(transferPanel)
+                RemoteFolderScreen(serverId = ShizukuAccess.SERVER_ID, path = "/Docs", onOpen = {}, onBack = {}, viewModel = viewModel)
+            }
+        }
         compose.waitLooping() { compose.onAllNodes(hasContentDescription("c.txt,", substring = true)).fetchSemanticsNodes().isNotEmpty() }
         return viewModel
     }

@@ -64,7 +64,18 @@ object DocumentReader {
             out.toByteArray()
         }
         val truncated = bytes.size > MAX_CHARS
-        return decodeBytes(if (truncated) bytes.copyOf(MAX_CHARS) else bytes) to truncated
+        return decodeBytes(if (truncated) bytes.copyOf(wholeUtf8Length(bytes, MAX_CHARS)) else bytes) to truncated
+    }
+
+    /**
+     * Plus grande longueur jusqu'à [limit] qui ne coupe pas un caractère UTF-8 : un « é » coupé en deux
+     * faisait relire tout le document en Windows-1252, avec tous ses accents abîmés.
+     */
+    internal fun wholeUtf8Length(bytes: ByteArray, limit: Int): Int {
+        if (bytes.size <= limit) return bytes.size
+        var end = limit
+        while (end > 0 && limit - end < 4 && bytes[end].toInt() and 0xC0 == 0x80) end--
+        return end
     }
 
     fun decodeBytes(bytes: ByteArray): String {
@@ -351,10 +362,22 @@ object DocumentReader {
         }
     }
 
+    /** Partie d'un docx, odt ou epub décompressée : au-delà de 64 Mo, c'est une bombe de décompression. */
+    private class Bounded(inner: java.io.InputStream) : java.io.FilterInputStream(inner) {
+        private var left = 64L * 1024 * 1024
+        private fun count(n: Int): Int {
+            if (n > 0) left -= n
+            if (left < 0) throw java.io.IOException("document démesuré")
+            return n
+        }
+        override fun read(): Int = super.read().also { if (it >= 0) count(1) }
+        override fun read(b: ByteArray, off: Int, len: Int): Int = count(super.read(b, off, len))
+    }
+
     // --- Word (.docx) ---
 
     private fun xml(zip: ZipFile, path: String): org.jsoup.nodes.Document? =
-        zip.getEntry(path)?.let { entry -> zip.getInputStream(entry).use { Jsoup.parse(it, "UTF-8", "", Parser.xmlParser()) } }
+        zip.getEntry(path)?.let { entry -> zip.getInputStream(entry).use { Jsoup.parse(Bounded(it), "UTF-8", "", Parser.xmlParser()) } }
 
     private fun docx(file: File): Document = ZipFile(file).use { zip ->
         val doc = xml(zip, "word/document.xml") ?: throw DocumentException("docx")
@@ -506,7 +529,7 @@ object DocumentReader {
         for (ref in opf.getElementsByTag("itemref")) {
             val href = manifest[ref.attr("idref")] ?: continue
             val entry = zip.getEntry(base + java.net.URLDecoder.decode(href, "UTF-8")) ?: zip.getEntry(base + href) ?: continue
-            val chapter = zip.getInputStream(entry).use { Jsoup.parse(it, "UTF-8", "") }
+            val chapter = zip.getInputStream(entry).use { Jsoup.parse(Bounded(it), "UTF-8", "") }
             val part = html("", chapter).blocks
             blocks += part
             total += part.sumOf { it.text.length }

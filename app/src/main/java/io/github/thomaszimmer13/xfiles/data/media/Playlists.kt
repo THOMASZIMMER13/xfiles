@@ -62,21 +62,24 @@ sealed interface ParsedPlaylist {
 object Playlists {
 
     fun parse(file: File, exists: (File) -> Boolean = File::isFile): ParsedPlaylist {
-        val text = file.readBytes().let { bytes ->
-            // .m3u8 est toujours en UTF-8 ; un vieux .m3u peut être en Windows-1252.
-            val utf8 = String(bytes, Charsets.UTF_8)
-            if (file.extension.equals("m3u", true) && '�' in utf8) String(bytes, charset("windows-1252")) else utf8
-        }.removePrefix("\uFEFF")
+        val text = decode(file)
         val base = file.parentFile ?: File(".")
         return if (file.extension.equals("pls", true)) parsePls(text, base, exists) else parseM3u(text, base, exists)
     }
 
+    private fun decode(file: File): String = file.readBytes().let { bytes ->
+        // .m3u8 est toujours en UTF-8 ; un vieux .m3u peut être en Windows-1252.
+        val utf8 = String(bytes, Charsets.UTF_8)
+        if (file.extension.equals("m3u", true) && '�' in utf8) String(bytes, charset("windows-1252")) else utf8
+    }.removePrefix("\uFEFF")
+
+    /** Balises propres au HLS : c'est un flux, pas une liste de fichiers. */
+    private fun isStream(lines: List<String>) =
+        lines.any { it.startsWith("#EXT-X-TARGETDURATION") || it.startsWith("#EXT-X-STREAM-INF") || it.startsWith("#EXT-X-MEDIA-SEQUENCE") }
+
     private fun parseM3u(text: String, base: File, exists: (File) -> Boolean): ParsedPlaylist {
         val lines = text.lines().map { it.trim() }
-        // Balises propres au HLS : c'est un flux, pas une liste de fichiers.
-        if (lines.any { it.startsWith("#EXT-X-TARGETDURATION") || it.startsWith("#EXT-X-STREAM-INF") || it.startsWith("#EXT-X-MEDIA-SEQUENCE") }) {
-            return ParsedPlaylist.Stream
-        }
+        if (isStream(lines)) return ParsedPlaylist.Stream
         val entries = mutableListOf<PlaylistEntry>()
         var missing = 0
         var title: String? = null
@@ -150,7 +153,14 @@ object Playlists {
 
     /** Ajoute [entries] à la fin d'une liste existante (ou la crée). */
     fun append(playlist: File, entries: List<PlaylistEntry>) {
-        val current = if (playlist.isFile) (parse(playlist) as? ParsedPlaylist.Entries)?.entries.orEmpty() else emptyList()
-        playlist.writeText(toM3u(current + entries, playlist.parentFile ?: File(".")))
+        val dir = playlist.parentFile ?: File(".")
+        val current = if (playlist.isFile) decode(playlist) else ""
+        // Flux HLS (radio, télé) : ce n'est pas une liste de fichiers, on n'y touche pas.
+        if (isStream(current.lines().map { it.trim() })) throw java.io.IOException("flux HLS : ${playlist.name}")
+        val added = toM3u(entries, dir)
+        // Le contenu existant est gardé tel quel : titres absents pour l'instant (carte SD retirée),
+        // commentaires et balises d'autres lecteurs compris.
+        val text = if (current.isBlank()) added else current.trimEnd() + "\n" + added.removePrefix("#EXTM3U\n")
+        io.github.thomaszimmer13.xfiles.data.document.TextFileCodec.writeAtomically(playlist, text.toByteArray(Charsets.UTF_8))
     }
 }

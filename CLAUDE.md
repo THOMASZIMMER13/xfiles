@@ -40,6 +40,9 @@ Chaque commit respecte les règles ci-dessous. Une exception doit être justifi�
 7. **Confinement canonique.** Avant toute écriture ou suppression dont le chemin vient de l'extérieur (serveur, archive, Intent, Shizuku), vérifier que `canonicalPath == base` ou `canonicalPath.startsWith(base.canonicalPath + File.separator)`.
    - Le séparateur est obligatoire : `/sdcard/Doc` ne doit pas valider `/sdcard/Documents2`.
    - Les racines `Android/{data,obb,media}` ne sont jamais supprimées.
+   - Extraction : la cible passe par `topLevelTarget` (un nom comme « .. » désigne sinon le dossier parent).
+   - Avant de supprimer un original (déplacement), lire avec `childrenNoLinksOrThrow()` : un dossier illisible n'est pas un dossier vide.
+   - Un fichier reçu ou généré s'écrit par `LocalTransfer.writeSafely`, jamais directement sous son vrai nom.
 8. **Entrées externes.** Un `Intent` ou un raccourci n'apporte qu'un chemin de dossier, vérifié par `IncomingFolders.safe`. Il n'apporte jamais une route interne (`xfiles:…`), ni un chemin sous `/data`, `cacheDir` ou `filesDir`.
 9. **Coffres.**
    - Rien de déchiffré ne survit à la fermeture.

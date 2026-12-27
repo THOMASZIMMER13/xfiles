@@ -31,6 +31,7 @@ import androidx.compose.ui.semantics.semantics
 import io.github.thomaszimmer13.xfiles.data.analysis.FileStats
 import io.github.thomaszimmer13.xfiles.data.analysis.FolderSize
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import androidx.compose.ui.unit.dp
@@ -72,7 +73,7 @@ fun DetailsDialog(
     val scope = rememberCoroutineScope()
     // Dossier : taille totale calculée en arrière-plan dès l'ouverture.
     val folderSize by produceState<FolderSize?>(null, item.path) {
-        if (item.isDirectory) value = withContext(Dispatchers.IO) { runCatching { FileStats.folderSize(File(item.path)) }.getOrNull() }
+        if (item.isDirectory) value = withContext(Dispatchers.IO) { runCatching { FileStats.folderSize(File(item.path)) { !isActive } }.getOrNull() }
     }
     // Fichier : empreintes calculées à la demande (lecture complète du fichier).
     var hashes by remember(item.path) { mutableStateOf<Pair<String, String>?>(null) }
@@ -144,7 +145,7 @@ fun DetailsDialog(
                                 hashing = true
                                 status = hashingText
                                 scope.launch {
-                                    val result = withContext(Dispatchers.IO) { runCatching { FileStats.hashes(File(item.path)) }.getOrNull() }
+                                    val result = withContext(Dispatchers.IO) { runCatching { FileStats.hashes(File(item.path)) { !isActive } }.getOrNull() }
                                     hashing = false
                                     hashes = result
                                     status = if (result != null) hashedText else hashFailedText

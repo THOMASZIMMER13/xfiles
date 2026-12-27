@@ -25,6 +25,10 @@ class ShizukuRemoteTest {
             if (path.endsWith("absent")) throw IllegalStateException(FileService.NOT_FOUND)
             return JSONArray().put(JSONObject().put("n", "com.exemple").put("d", true).put("s", 0).put("m", 5)).toString()
         }
+        override fun listStream(path: String): ParcelFileDescriptor {
+            val file = java.io.File.createTempFile("liste", null).apply { writeText(list(path)); deleteOnExit() }
+            return ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+        }
         override fun openRead(path: String): ParcelFileDescriptor = throw IllegalStateException(FileService.DENIED)
         override fun openWrite(path: String): ParcelFileDescriptor = throw IllegalStateException(FileService.DENIED)
         override fun mkdir(path: String) {

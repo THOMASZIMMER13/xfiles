@@ -69,6 +69,7 @@ class DocumentViewModel(application: Application) : AndroidViewModel(application
     private var normalized: List<String> = emptyList()
     private var addressJob: Job? = null
     private var loadedStamp = 0L
+    private var loadJob: Job? = null
     private val pdf by lazy { PdfText(getApplication()) }
     private val ocrService = (application as XFilesApplication).container.ocr
     val modelState = ocrService.state
@@ -97,8 +98,10 @@ class DocumentViewModel(application: Application) : AndroidViewModel(application
         if (!force && _state.value.path == path && stamp == loadedStamp && (_state.value.document != null || _state.value.loading)) return
         loadedStamp = stamp
         ocrJob?.cancel()
+        // Lecture précédente (mot de passe refusé, fichier modifié) : son résultat ne doit pas revenir après.
+        loadJob?.cancel()
         _state.value = DocumentUiState(path = path)
-        viewModelScope.launch {
+        loadJob = viewModelScope.launch {
             val app = getApplication<Application>()
             val file = File(path)
             // PDF scanné par XFiles (ou déjà reconnu) : le texte reconnu, mieux découpé que la couche PDF.
@@ -135,6 +138,9 @@ class DocumentViewModel(application: Application) : AndroidViewModel(application
             } catch (_: Exception) {
                 _state.update { it.copy(loading = false, problem = DocProblem.UNREADABLE) }
             } catch (_: OutOfMemoryError) {
+                _state.update { it.copy(loading = false, problem = DocProblem.UNREADABLE) }
+            } catch (_: StackOverflowError) {
+                // Document aux balises imbriquées par milliers.
                 _state.update { it.copy(loading = false, problem = DocProblem.UNREADABLE) }
             }
         }

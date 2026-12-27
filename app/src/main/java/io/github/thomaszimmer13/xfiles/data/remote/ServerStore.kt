@@ -16,9 +16,19 @@ import java.io.File
  * Serveurs enregistrés (fichier privé de l'app). Les mots de passe sont chiffrés par une clé du
  * Keystore Android, qui ne quitte jamais le téléphone ; ils sont exclus des sauvegardes.
  */
-class ServerStore(context: Context) {
+class ServerStore(
+    context: Context,
+    private val encrypt: (String) -> String = SecretBox::encrypt,
+    private val decrypt: (String) -> String? = SecretBox::decrypt,
+) {
     private val file = File(context.filesDir, "servers.json")
     private val mutex = Mutex()
+
+    /**
+     * Mots de passe tels que lus dans le fichier : (chiffré, déchiffré ou vide si la clé n'a pas répondu).
+     * Un mot de passe inchangé est réécrit tel quel : une panne passagère du Keystore ne l'efface pas (A-08).
+     */
+    private val sealed = HashMap<String, Pair<String, String>>()
     private val _servers = MutableStateFlow<List<RemoteServer>>(emptyList())
     val servers: StateFlow<List<RemoteServer>> = _servers.asStateFlow()
 
@@ -55,8 +65,14 @@ class ServerStore(context: Context) {
 
     private fun read(): List<RemoteServer> {
         if (!file.exists()) return emptyList()
-        return runCatching {
-            val array = JSONArray(file.readText())
+        val array = try {
+            JSONArray(file.readText())
+        } catch (_: org.json.JSONException) {
+            // Fichier abîmé : mis de côté plutôt qu'écrasé par la prochaine modification.
+            file.renameTo(File(file.parentFile, file.name + ".illisible"))
+            return emptyList()
+        }
+        return run {
             (0 until array.length()).mapNotNull { i ->
                 val o = array.getJSONObject(i)
                 runCatching {
@@ -68,14 +84,15 @@ class ServerStore(context: Context) {
                         port = o.optInt("port"),
                         basePath = o.optString("basePath"),
                         username = o.optString("username"),
-                        password = o.optString("secret").takeIf { it.isNotEmpty() }?.let(::decrypt).orEmpty(),
+                        password = o.optString("secret").takeIf { it.isNotEmpty() }
+                            ?.let { secret -> decrypt(secret).orEmpty().also { sealed[o.getString("id")] = secret to it } }.orEmpty(),
                         domain = o.optString("domain"),
                         secure = o.optBoolean("secure", true),
                         hostKey = o.optString("hostKey"),
                     )
                 }.getOrNull()
             }
-        }.getOrDefault(emptyList())
+        }
     }
 
     private fun write(list: List<RemoteServer>) {
@@ -90,19 +107,18 @@ class ServerStore(context: Context) {
                     .put("port", s.port)
                     .put("basePath", s.basePath)
                     .put("username", s.username)
-                    .put("secret", if (s.password.isEmpty()) "" else encrypt(s.password))
+                    .put("secret", secretOf(s))
                     .put("domain", s.domain)
                     .put("secure", s.secure)
                     .put("hostKey", s.hostKey),
             )
         }
-        val tmp = File(file.parentFile, file.name + ".tmp")
-        tmp.writeText(array.toString())
-        tmp.renameTo(file)
+        io.github.thomaszimmer13.xfiles.data.document.TextFileCodec.writeAtomically(file, array.toString().toByteArray(Charsets.UTF_8))
     }
 
-    private fun encrypt(plain: String): String = SecretBox.encrypt(plain)
-
-    private fun decrypt(encoded: String): String = SecretBox.decrypt(encoded).orEmpty()
+    private fun secretOf(s: RemoteServer): String {
+        sealed[s.id]?.let { (secret, plain) -> if (plain == s.password) return secret }
+        return if (s.password.isEmpty()) "" else encrypt(s.password)
+    }
 
 }
