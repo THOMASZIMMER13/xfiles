@@ -115,7 +115,16 @@ Notation : **D** = toucher deux fois, **G/D** = balayer à gauche/à droite,
 - [ ] TalkBack désactivé : toucher « ⋮ » sur un fichier, un serveur et un coffre ; le menu montre les mêmes actions.
 - [ ] Compte en ligne : télécharger puis envoyer un gros fichier ; la progression est lue par dizaines.
 
-## 11. Bilan
+## 11. Mises à jour (1.1.0)
+
+- [ ] Paramètres, À propos : « Rechercher une mise à jour ». Sans version plus récente : « XFiles est à jour. »
+- [ ] Mode avion : « GitHub ne répond pas. Vérifiez la connexion à Internet. »
+- [ ] Version plus récente publiée : les nouveautés se lisent ligne par ligne ; « Télécharger et installer » ; progression lue par dizaines ; « Annuler » arrête tout de suite.
+- [ ] Première fois : « Autoriser l'installation » ouvre le bon réglage ; au retour, l'installeur d'Android s'ouvre.
+- [ ] Après l'installation : nouveau numéro dans À propos, réglages, favoris et serveurs gardés.
+- [ ] « Vérifier automatiquement » activé : une seule annonce par jour, le focus ne bouge pas.
+
+## 12. Bilan
 
 | Appareil | Android | APK | Date | Résultat | Remarques |
 |----------|---------|-----|------|----------|-----------|

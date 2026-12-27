@@ -193,5 +193,6 @@ private fun MainTabs() {
     StatusMessage(playerMessage, Modifier.size(1.dp))
     // Fichier d'un serveur ou d'un coffre modifié dans une autre app.
     io.github.thomaszimmer13.xfiles.ui.remote.EditedCopiesDialog()
+    io.github.thomaszimmer13.xfiles.ui.update.UpdateDialogs()
     }
 }

@@ -384,6 +384,33 @@
     <!-- %1$s : numéro de version -->
     <string name="settings_version">XFiles, version %1$s</string>
     <string name="settings_license">Logiciel libre sous licence GNU GPL version 3.</string>
+    <string name="update_check">Rechercher une mise à jour</string>
+    <string name="update_check_action">rechercher</string>
+    <string name="update_checking">Recherche d\'une mise à jour…</string>
+    <string name="update_none">XFiles est à jour.</string>
+    <string name="update_available_value">Version %1$s disponible</string>
+    <string name="update_ready_value">Version %1$s prête à installer</string>
+    <string name="update_found_auto">XFiles %1$s est disponible. Pour l\'installer : Paramètres, Rechercher une mise à jour.</string>
+    <string name="update_auto">Vérifier automatiquement les mises à jour</string>
+    <string name="update_auto_detail">Une fois par jour au plus, à l\'ouverture de l\'app. XFiles interroge GitHub, sans rien envoyer sur vous ni sur vos fichiers.</string>
+    <string name="update_available_title">XFiles %1$s est disponible</string>
+    <string name="update_size">Téléchargement : %1$s.</string>
+    <string name="update_download">Télécharger et installer</string>
+    <string name="update_downloading">Téléchargement d\'XFiles %1$s</string>
+    <string name="update_ready_title">XFiles %1$s est prêt</string>
+    <string name="update_ready_message">Le fichier est vérifié. Android va demander votre accord, puis fermer XFiles pendant l\'installation. Vos réglages sont gardés.</string>
+    <string name="update_install">Installer</string>
+    <string name="update_allow_title">Autoriser l\'installation</string>
+    <string name="update_allow_message">Android demande d\'autoriser XFiles à installer des applications. Dans l\'écran suivant, activez l\'interrupteur, puis revenez en arrière : l\'installation continuera.</string>
+    <string name="update_allow_open">Ouvrir le réglage</string>
+    <string name="update_not_allowed">Installation non autorisée. La mise à jour reste prête dans les paramètres.</string>
+    <string name="update_no_installer">L\'installeur d\'Android ne s\'est pas ouvert.</string>
+    <string name="update_error_offline">GitHub ne répond pas. Vérifiez la connexion à Internet.</string>
+    <string name="update_error_limited">Trop de recherches depuis cette connexion. Réessayez dans une heure.</string>
+    <string name="update_error_no_file">Une version vient d\'être publiée, mais son fichier n\'est pas encore prêt. Réessayez plus tard.</string>
+    <string name="update_error_answer">La recherche de mise à jour a échoué. Réessayez plus tard.</string>
+    <string name="update_error_corrupt">Le fichier téléchargé est abîmé. Il a été effacé ; réessayez.</string>
+    <string name="update_error_not_ours">Le fichier téléchargé n\'a pas la signature d\'XFiles. Il a été refusé et effacé.</string>
     <string name="settings_source">Code source sur GitHub</string>
 
     <!-- Étape 11 à 13 -->

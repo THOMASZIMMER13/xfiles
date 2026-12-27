@@ -5,6 +5,7 @@ import android.content.Context
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import io.github.thomaszimmer13.xfiles.domain.SortKey
@@ -41,6 +42,8 @@ class PreferencesRepository(private val context: Context) {
         val READ_SUBTITLES = booleanPreferencesKey("read_subtitles")
         /** Positions de reprise : lignes « chemin\tposition ». */
         val RESUME_POSITIONS = stringPreferencesKey("resume_positions")
+        val AUTO_UPDATE_CHECK = booleanPreferencesKey("auto_update_check")
+        val LAST_UPDATE_CHECK = longPreferencesKey("last_update_check")
         val BUILTIN_DOCUMENTS = booleanPreferencesKey("builtin_documents")
         val DOC_TEXT_SCALE = stringPreferencesKey("doc_text_scale")
         /** Position de lecture des documents : lignes « chemin\tbloc ». */
@@ -72,6 +75,15 @@ class PreferencesRepository(private val context: Context) {
     }
 
     /** Ouvrir les documents (txt, PDF, Word…) dans le lecteur intégré (activé par défaut). */
+    /** Chercher une mise à jour d'XFiles une fois par jour, à l'ouverture (désactivé au départ). */
+    val autoUpdateCheck: Flow<Boolean> = context.dataStore.data.map { it[Keys.AUTO_UPDATE_CHECK] ?: false }.distinctUntilChanged()
+
+    suspend fun setAutoUpdateCheck(value: Boolean) = context.dataStore.edit { it[Keys.AUTO_UPDATE_CHECK] = value }.let { }
+
+    val lastUpdateCheck: Flow<Long> = context.dataStore.data.map { it[Keys.LAST_UPDATE_CHECK] ?: 0L }.distinctUntilChanged()
+
+    suspend fun setLastUpdateCheck(value: Long) = context.dataStore.edit { it[Keys.LAST_UPDATE_CHECK] = value }.let { }
+
     val builtinDocuments: Flow<Boolean> = context.dataStore.data.map { it[Keys.BUILTIN_DOCUMENTS] ?: true }.distinctUntilChanged()
 
     suspend fun setBuiltinDocuments(value: Boolean) = context.dataStore.edit { it[Keys.BUILTIN_DOCUMENTS] = value }.let { }

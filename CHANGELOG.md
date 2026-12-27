@@ -2,6 +2,13 @@
 
 Les versions suivent la numérotation `majeure.mineure.correctif`.
 
+## [1.1.0]
+
+### Nouveautés
+- Mises à jour depuis l'app : Paramètres, À propos, « Rechercher une mise à jour ». XFiles montre les nouveautés, télécharge le fichier qui convient au téléphone, puis ouvre l'installeur d'Android.
+- Avant d'installer, XFiles vérifie l'empreinte du fichier, sa signature et son numéro ; un fichier abîmé ou d'une autre origine est refusé.
+- Option « Vérifier automatiquement les mises à jour », désactivée au départ : une fois par jour au plus, à l'ouverture, avec une simple annonce.
+
 ## [1.0.1]
 
 Correctifs issus d'un audit complet, et quelques nouveautés. Mise à jour conseillée à tous.

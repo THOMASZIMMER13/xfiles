@@ -258,6 +258,7 @@ fun SettingsScreen(onBack: () -> Unit, onOpen: (String) -> Unit = {}, viewModel:
                 style = MaterialTheme.typography.bodyLarge,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
             )
+            io.github.thomaszimmer13.xfiles.ui.update.UpdateSettings()
             Text(
                 stringResource(R.string.settings_license),
                 style = MaterialTheme.typography.bodyLarge,

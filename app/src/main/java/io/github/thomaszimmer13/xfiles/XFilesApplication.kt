@@ -34,6 +34,7 @@ class XFilesApplication : Application() {
             // Scans interrompus trop anciens ; les photos laissées dans le cache par la 1.0.0.
             runCatching { container.scans.purge() }
             runCatching { io.github.thomaszimmer13.xfiles.data.fs.deleteRecursivelyNoFollow(java.io.File(cacheDir, "scan")) }
+            runCatching { container.updater.cleanUp() }
             runCatching { container.transfer.recover() }
             // Renommages interrompus : les fichiers reprennent leur nom.
             runCatching { container.renameJournal.recover() }
@@ -94,6 +95,11 @@ class AppContainer(application: Application) {
 
     /** Reconnaissance de texte (images, PDF scannés, scanner). */
     val ocr = io.github.thomaszimmer13.xfiles.data.ocr.OcrService(application, kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default))
+
+    /** Mises à jour d'XFiles, depuis GitHub. */
+    var updater = io.github.thomaszimmer13.xfiles.data.update.Updater.create(application)
+        @androidx.annotation.VisibleForTesting set
+    val updateState = kotlinx.coroutines.flow.MutableStateFlow(io.github.thomaszimmer13.xfiles.ui.update.UpdateState())
 
     /** Pages d'un scan pas encore enregistré. */
     val scans = io.github.thomaszimmer13.xfiles.data.ocr.ScanStore(java.io.File(application.noBackupFilesDir, "scans"))
