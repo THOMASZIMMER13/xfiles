@@ -117,14 +117,26 @@ Notation : **D** = toucher deux fois, **G/D** = balayer à gauche/à droite,
 
 ## 11. Mises à jour (1.1.0)
 
-- [ ] Paramètres, À propos : « Rechercher une mise à jour ». Sans version plus récente : « XFiles est à jour. »
+- [ ] Réglages, À propos : « Rechercher une mise à jour ». Sans version plus récente : « XFiles est à jour. »
 - [ ] Mode avion : « GitHub ne répond pas. Vérifiez la connexion à Internet. »
 - [ ] Version plus récente publiée : les nouveautés se lisent ligne par ligne ; « Télécharger et installer » ; progression lue par dizaines ; « Annuler » arrête tout de suite.
 - [ ] Première fois : « Autoriser l'installation » ouvre le bon réglage ; au retour, l'installeur d'Android s'ouvre.
 - [ ] Après l'installation : nouveau numéro dans À propos, réglages, favoris et serveurs gardés.
 - [ ] « Vérifier automatiquement » activé : une seule annonce par jour, le focus ne bouge pas.
 
-## 12. Bilan
+## 12. Mes autres applications (1.2.0)
+
+- [ ] Réglages, À propos : titre « Mes autres applications », puis deux arrêts par application : « Lisio, Livres audio…, Non installée », puis « Installer, Lisio ».
+- [ ] Installer : « Installer Lisio ? » avec la taille ; « Annuler » ne télécharge rien.
+- [ ] Installer : progression lue à 0, 25, 50 et 75 %, puis « Lisio est prête. Confirmez l'installation dans la fenêtre d'Android. » Le focus reste sur le bouton, devenu « Annuler, Lisio ».
+- [ ] Annuler pendant le téléchargement : « Installation annulée. »
+- [ ] Refuser dans la fenêtre d'Android : « Installation annulée. »
+- [ ] Accepter : « Lisio est installée. », puis « Ouvrir, Lisio », qui l'ouvre.
+- [ ] Mode avion : « Lisio n'est pas installée. GitHub ne répond pas… », et le bouton « Page GitHub, Lisio ».
+- [ ] Désinstaller Lisio, revenir dans XFiles : « Non installée ».
+- [ ] Rien sur ces applications ailleurs dans XFiles.
+
+## 13. Bilan
 
 | Appareil | Android | APK | Date | Résultat | Remarques |
 |----------|---------|-----|------|----------|-----------|

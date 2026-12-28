@@ -34,11 +34,23 @@ class UpdateException(val reason: Reason, cause: Throwable? = null) : IOExceptio
         /** Taille ou empreinte différente de celle annoncée. */
         CORRUPT,
 
+        /** Rien à cette adresse : version retirée ou renommée. */
+        NOT_FOUND,
+
         /** Autre application, ou autre signature que celle de l'XFiles installé. */
         NOT_OURS,
 
         /** Version égale ou plus ancienne que celle installée : Android la refuserait. */
         NOT_NEWER,
+
+        /** Le fichier contient une autre application que celle demandée. */
+        WRONG_PACKAGE,
+
+        /** Android refuse : la même application est déjà là, signée par quelqu'un d'autre. */
+        CONFLICT,
+
+        /** Android refuse, pour une autre raison. */
+        REFUSED,
     }
 }
 

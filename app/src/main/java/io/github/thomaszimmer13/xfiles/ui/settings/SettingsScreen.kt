@@ -47,6 +47,8 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.thomaszimmer13.xfiles.R
 import io.github.thomaszimmer13.xfiles.data.ocr.OcrModelState
 import io.github.thomaszimmer13.xfiles.XFilesApplication
+import io.github.thomaszimmer13.xfiles.ui.apps.OtherAppsSection
+import io.github.thomaszimmer13.xfiles.ui.apps.OtherAppsViewModel
 import io.github.thomaszimmer13.xfiles.ui.components.FocusOnceEffect
 import io.github.thomaszimmer13.xfiles.ui.components.SectionHeader
 import io.github.thomaszimmer13.xfiles.ui.components.XFilesTopBar
@@ -134,7 +136,12 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
  * Chaque interrupteur est un seul élément TalkBack : « Afficher les fichiers cachés, désactivé, interrupteur ».
  */
 @Composable
-fun SettingsScreen(onBack: () -> Unit, onOpen: (String) -> Unit = {}, viewModel: SettingsViewModel = viewModel()) {
+fun SettingsScreen(
+    onBack: () -> Unit,
+    onOpen: (String) -> Unit = {},
+    viewModel: SettingsViewModel = viewModel(),
+    otherApps: OtherAppsViewModel = viewModel(),
+) {
     val confirmTrash by viewModel.confirmTrash.collectAsStateWithLifecycle()
     val showHidden by viewModel.showHidden.collectAsStateWithLifecycle()
     val announcePosition by viewModel.announcePosition.collectAsStateWithLifecycle()
@@ -168,6 +175,8 @@ fun SettingsScreen(onBack: () -> Unit, onOpen: (String) -> Unit = {}, viewModel:
         val securityAnnouncer = remember(securityScope) { io.github.thomaszimmer13.xfiles.ui.components.Announcer(securityScope) }
         val securityMessage by securityAnnouncer.message.collectAsStateWithLifecycle()
         StatusMessage(securityMessage)
+        val appsMessage by otherApps.message.collectAsStateWithLifecycle()
+        StatusMessage(appsMessage)
         Column(Modifier.verticalScroll(rememberScrollState())) {
             SectionHeader(stringResource(R.string.settings_section_behavior))
             SwitchRow(
@@ -274,6 +283,7 @@ fun SettingsScreen(onBack: () -> Unit, onOpen: (String) -> Unit = {}, viewModel:
             ) {
                 Text(stringResource(R.string.settings_source))
             }
+            OtherAppsSection(otherApps)
         }
     }
 

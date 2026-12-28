@@ -35,6 +35,7 @@ class XFilesApplication : Application() {
             runCatching { container.scans.purge() }
             runCatching { io.github.thomaszimmer13.xfiles.data.fs.deleteRecursivelyNoFollow(java.io.File(cacheDir, "scan")) }
             runCatching { container.updater.cleanUp() }
+            runCatching { container.otherApps.cleanUp() }
             runCatching { container.transfer.recover() }
             // Renommages interrompus : les fichiers reprennent leur nom.
             runCatching { container.renameJournal.recover() }
@@ -100,6 +101,10 @@ class AppContainer(application: Application) {
     var updater = io.github.thomaszimmer13.xfiles.data.update.Updater.create(application)
         @androidx.annotation.VisibleForTesting set
     val updateState = kotlinx.coroutines.flow.MutableStateFlow(io.github.thomaszimmer13.xfiles.ui.update.UpdateState())
+
+    /** Mes autres applications (Réglages, À propos) : rien n'est demandé au réseau avant « Installer ». */
+    var otherApps = io.github.thomaszimmer13.xfiles.data.apps.OtherApps.create(application)
+        @androidx.annotation.VisibleForTesting set
 
     /** Pages d'un scan pas encore enregistré. */
     val scans = io.github.thomaszimmer13.xfiles.data.ocr.ScanStore(java.io.File(application.noBackupFilesDir, "scans"))

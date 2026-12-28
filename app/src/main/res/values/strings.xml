@@ -390,7 +390,7 @@
     <string name="update_none">XFiles est à jour.</string>
     <string name="update_available_value">Version %1$s disponible</string>
     <string name="update_ready_value">Version %1$s prête à installer</string>
-    <string name="update_found_auto">XFiles %1$s est disponible. Pour l\'installer : Paramètres, Rechercher une mise à jour.</string>
+    <string name="update_found_auto">XFiles %1$s est disponible. Pour l\'installer : Réglages, Rechercher une mise à jour.</string>
     <string name="update_auto">Vérifier automatiquement les mises à jour</string>
     <string name="update_auto_detail">Une fois par jour au plus, à l\'ouverture de l\'app. XFiles interroge GitHub, sans rien envoyer sur vous ni sur vos fichiers.</string>
     <string name="update_available_title">XFiles %1$s est disponible</string>
@@ -403,7 +403,7 @@
     <string name="update_allow_title">Autoriser l\'installation</string>
     <string name="update_allow_message">Android demande d\'autoriser XFiles à installer des applications. Dans l\'écran suivant, activez l\'interrupteur, puis revenez en arrière : l\'installation continuera.</string>
     <string name="update_allow_open">Ouvrir le réglage</string>
-    <string name="update_not_allowed">Installation non autorisée. La mise à jour reste prête dans les paramètres.</string>
+    <string name="update_not_allowed">Installation non autorisée. La mise à jour reste prête dans les réglages.</string>
     <string name="update_no_installer">L\'installeur d\'Android ne s\'est pas ouvert.</string>
     <string name="update_error_offline">GitHub ne répond pas. Vérifiez la connexion à Internet.</string>
     <string name="update_error_limited">Trop de recherches depuis cette connexion. Réessayez dans une heure.</string>
@@ -411,6 +411,34 @@
     <string name="update_error_answer">La recherche de mise à jour a échoué. Réessayez plus tard.</string>
     <string name="update_error_corrupt">Le fichier téléchargé est abîmé. Il a été effacé ; réessayez.</string>
     <string name="update_error_not_ours">Le fichier téléchargé n\'a pas la signature d\'XFiles. Il a été refusé et effacé.</string>
+    <string name="other_apps_section">Mes autres applications</string>
+    <string name="other_apps_detail">Du même auteur, et pensées elles aussi pour TalkBack. Gratuites, et leur code est public.</string>
+    <string name="other_app_indexnotes">Notes en dossiers, synchronisées avec Google Drive ou WebDAV.</string>
+    <string name="other_app_lisio">Livres audio depuis un serveur Audiobookshelf.</string>
+    <string name="other_app_jellyaccess">Films, séries et télévision en direct depuis un serveur Jellyfin.</string>
+    <string name="other_app_install">Installer</string>
+    <string name="other_app_open">Ouvrir</string>
+    <string name="other_app_page">Page GitHub</string>
+    <string name="other_app_absent">Non installée</string>
+    <string name="other_app_installed">Installée</string>
+    <string name="other_app_looking">Recherche de %1$s…</string>
+    <string name="other_app_question">Installer %1$s ?</string>
+    <string name="other_app_size">Téléchargement : %1$s. Android vous demandera ensuite de confirmer.</string>
+    <string name="other_app_downloading">Téléchargement de %1$s, %2$d %%</string>
+    <string name="other_app_confirm">%1$s est prête. Confirmez l\'installation dans la fenêtre d\'Android.</string>
+    <string name="other_app_done">%1$s est installée.</string>
+    <string name="other_app_cancelled">Installation annulée.</string>
+    <string name="other_app_not_allowed">Installation non autorisée.</string>
+    <string name="other_app_no_browser">Aucune application ne peut ouvrir cette page.</string>
+    <string name="other_app_failed">%1$s n\'est pas installée. %2$s</string>
+    <string name="other_app_error_limited">GitHub refuse la demande pour le moment. Réessayez plus tard.</string>
+    <string name="other_app_error_missing">Son fichier est introuvable sur GitHub.</string>
+    <string name="other_app_error_answer">GitHub a donné une réponse inattendue.</string>
+    <string name="other_app_error_size">Le fichier reçu est abîmé ou n\'a pas la taille annoncée. Il a été effacé.</string>
+    <string name="other_app_error_package">Le fichier reçu contient une autre application. Il a été refusé et effacé.</string>
+    <string name="other_app_error_signature">La signature du fichier reçu n\'est pas celle attendue. Il a été refusé et effacé.</string>
+    <string name="other_app_error_conflict">Elle est déjà sur ce téléphone avec une autre signature : Android refuse de la remplacer.</string>
+    <string name="other_app_error_refused">Android a refusé l\'installation.</string>
     <string name="settings_source">Code source sur GitHub</string>
 
     <!-- Étape 11 à 13 -->

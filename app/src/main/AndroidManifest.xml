@@ -23,9 +23,12 @@
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
 
-    <!-- Shizuku : savoir s'il est installé (dossiers Android/data). -->
+    <!-- Shizuku : savoir s'il est installé (dossiers Android/data). Ensuite, mes autres applications (À propos). -->
     <queries>
         <package android:name="moe.shizuku.privileged.api" />
+        <package android:name="fr.tzimmer.indexnotes" />
+        <package android:name="org.grakovne.lissen.access.preview" />
+        <package android:name="com.tzimmer.jellyaccess" />
     </queries>
 
     <application
@@ -92,6 +95,9 @@
                 <action android:name="androidx.media3.session.MediaSessionService" />
             </intent-filter>
         </service>
+
+        <!-- Réponse d'Android à une installation demandée depuis « Mes autres applications ». -->
+        <receiver android:name=".data.apps.InstallReceiver" android:exported="false" />
 
         <!-- Donne aux autres apps un accès temporaire au fichier ouvert ou partagé. -->
         <provider

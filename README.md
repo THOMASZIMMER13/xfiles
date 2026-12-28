@@ -137,6 +137,8 @@ elle est limitée à 100 comptes et affiche un avertissement à la connexion.
 - **Coffres** : à la fermeture, effacement des copies déchiffrées, du texte reconnu, des aperçus, des récents et des positions de lecture.
 - **Média d'un coffre** : écran verrouillé et notification affichent « Fichier du coffre ».
 - **Applications récentes** : aperçu masqué quand l'app est verrouillée ou qu'un coffre est ouvert.
+- **Mes autres applications** (Réglages, À propos) : IndexNotes, Lisio et JellyAccess ; taille, paquet et signature
+  vérifiés avant l'installeur d'Android ; aucune demande au réseau avant « Installer ».
 - **Mises à jour** : recherche sur les versions publiées de ce dépôt, à la demande ou une fois par jour au plus (option
   désactivée au départ) ; empreinte, signature et numéro vérifiés avant l'installeur d'Android.
 - **Réseau** : HTTP en clair seulement vers le réseau local ; analyse WebDAV protégée contre XXE.

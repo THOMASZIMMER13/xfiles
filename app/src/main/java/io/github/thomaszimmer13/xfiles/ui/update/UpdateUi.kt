@@ -3,9 +3,6 @@ package io.github.thomaszimmer13.xfiles.ui.update
 import android.app.Application
 import android.content.Context
 import android.content.Intent
-import android.provider.Settings
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -20,9 +17,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -32,7 +26,6 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import androidx.core.net.toUri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -171,7 +164,8 @@ class UpdateViewModel(application: Application) : AndroidViewModel(application) 
             UpdateException.Reason.CORRUPT -> R.string.update_error_corrupt
             UpdateException.Reason.NOT_OURS -> R.string.update_error_not_ours
             UpdateException.Reason.NOT_NEWER -> R.string.update_none
-            UpdateException.Reason.BAD_ANSWER, null -> R.string.update_error_answer
+            UpdateException.Reason.WRONG_PACKAGE, UpdateException.Reason.CONFLICT, UpdateException.Reason.REFUSED,
+            UpdateException.Reason.NOT_FOUND, UpdateException.Reason.BAD_ANSWER, null -> R.string.update_error_answer
         },
     )
 
@@ -226,27 +220,7 @@ fun UpdateDialogs(viewModel: UpdateViewModel = viewModel()) {
     LifecycleEventEffect(Lifecycle.Event.ON_START) { viewModel.checkDaily() }
     val state by viewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    var explain by remember { mutableStateOf(false) }
-    val allow = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
-        if (context.packageManager.canRequestPackageInstalls()) viewModel.install(context) else viewModel.refused()
-    }
-    if (explain) {
-        AlertDialog(
-            onDismissRequest = { explain = false },
-            title = { Text(stringResource(R.string.update_allow_title), modifier = Modifier.semantics { heading() }) },
-            text = { Text(stringResource(R.string.update_allow_message)) },
-            confirmButton = {
-                TextButton(onClick = {
-                    explain = false
-                    val intent = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, "package:${context.packageName}".toUri())
-                    // Réglage absent sur ce téléphone : l'installeur posera lui-même la question.
-                    runCatching { allow.launch(intent) }.onFailure { viewModel.install(context) }
-                }) { Text(stringResource(R.string.update_allow_open)) }
-            },
-            dismissButton = { TextButton(onClick = { explain = false }) { Text(stringResource(R.string.action_cancel)) } },
-        )
-        return
-    }
+    val whenAllowed = rememberInstallPermission(viewModel::refused)
     val release = state.release
     if (!state.asking || release == null) return
     if (state.ready) {
@@ -256,12 +230,8 @@ fun UpdateDialogs(viewModel: UpdateViewModel = viewModel()) {
             text = { Text(stringResource(R.string.update_ready_message)) },
             confirmButton = {
                 TextButton(onClick = {
-                    if (context.packageManager.canRequestPackageInstalls()) {
-                        viewModel.install(context)
-                    } else {
-                        viewModel.later()
-                        explain = true
-                    }
+                    viewModel.later()
+                    whenAllowed { viewModel.install(context) }
                 }) { Text(stringResource(R.string.update_install)) }
             },
             dismissButton = { TextButton(onClick = viewModel::later) { Text(stringResource(R.string.edited_later)) } },

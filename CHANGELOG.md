@@ -2,10 +2,19 @@
 
 Les versions suivent la numérotation `majeure.mineure.correctif`.
 
+## [1.2.0]
+
+### Nouveautés
+- Réglages, À propos, « Mes autres applications » : IndexNotes, Lisio et JellyAccess, à installer depuis XFiles ou à ouvrir si elles sont déjà là. La liste est écrite dans l'app : rien n'est demandé au réseau avant « Installer ».
+- L'installation donne la taille et demande confirmation, annonce la progression par quarts, et s'annule à tout moment. XFiles vérifie la taille, le paquet et la signature du fichier ; en cas d'échec, il dit pourquoi et propose la page GitHub de l'application.
+
+### Corrections
+- L'annonce d'une mise à jour nomme l'écran « Réglages », comme dans l'app.
+
 ## [1.1.0]
 
 ### Nouveautés
-- Mises à jour depuis l'app : Paramètres, À propos, « Rechercher une mise à jour ». XFiles montre les nouveautés, télécharge le fichier qui convient au téléphone, puis ouvre l'installeur d'Android.
+- Mises à jour depuis l'app : Réglages, À propos, « Rechercher une mise à jour ». XFiles montre les nouveautés, télécharge le fichier qui convient au téléphone, puis ouvre l'installeur d'Android.
 - Avant d'installer, XFiles vérifie l'empreinte du fichier, sa signature et son numéro ; un fichier abîmé ou d'une autre origine est refusé.
 - Option « Vérifier automatiquement les mises à jour », désactivée au départ : une fois par jour au plus, à l'ouverture, avec une simple annonce.
 

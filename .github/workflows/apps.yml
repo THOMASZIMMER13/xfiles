@@ -1,0 +1,59 @@
+name: Mes autres applications
+
+# Installation réelle, sur un émulateur, des applications proposées dans Réglages, À propos : après chaque
+# construction réussie de main, ou à la demande avec la dernière version publiée. Séparé de « Build APK » : ces
+# fichiers viennent d'autres dépôts, une panne là-bas ne doit pas empêcher de construire XFiles.
+
+on:
+  workflow_run:
+    workflows: ["Build APK"]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  install:
+    # Jamais l'APK d'une pull request.
+    if: github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+
+      - name: APK d'XFiles
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ github.event.workflow_run.id }}
+        run: |
+          if [ -n "$RUN" ]; then
+            gh run download "$RUN" -R "$GITHUB_REPOSITORY" --pattern 'xfiles-release-*' --dir apk
+          else
+            gh release download -R "$GITHUB_REPOSITORY" --pattern '*-x86_64.apk' --dir apk
+          fi
+          mv "$(find apk -name '*-x86_64.apk' | head -1)" xfiles.apk
+
+      - name: Accélération matérielle
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Installation sur l'émulateur
+        uses: reactivecircus/android-emulator-runner@e93c997dcab69054e999e3924af3d21c4a736e13 # v2.9.0
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          cores: 4
+          ram-size: 4096M
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          disable-animations: true
+          script: python3 tools/ci/apps_test.py xfiles.apk
