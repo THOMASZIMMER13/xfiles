@@ -241,6 +241,8 @@ class OtherAppsTest {
     @Test fun theListMatchesTheManifest() {
         val manifest = File("src/main/AndroidManifest.xml").readText()
         val queries = manifest.substringAfter("<queries>").substringBefore("</queries>")
+        // Clé d'exemple de React Native : tout le monde la possède, elle ne prouve rien.
+        assertTrue(OtherApp.entries.none { it.signer.startsWith("fac61745") })
         OtherApp.entries.forEach { a ->
             assertTrue("${a.label} absente de <queries>", "\"${a.packageName}\"" in queries)
             assertTrue(a.label, Regex("[0-9a-f]{64}").matches(a.signer))

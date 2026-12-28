@@ -53,14 +53,10 @@ enum class OtherApp(
         "THOMASZIMMER13/lisio-android", "releases/latest/download/Lisio.apk",
     ),
 
-    /**
-     * Encore signée avec la clé d'exemple de React Native, que tout le monde possède : pour elle, seule l'adresse
-     * de son dépôt, en https, garantit l'origine du fichier. Empreinte à remplacer dès que la clé change ; d'ici là,
-     * un APK signé avec la nouvelle clé est refusé, et la page GitHub proposée.
-     */
+    /** Clé propre depuis le 28 décembre 2026 ; un APK signé avec l'ancienne, la clé d'exemple publique de React Native, est refusé. */
     JELLYACCESS(
         "JellyAccess", R.string.other_app_jellyaccess, "com.tzimmer.jellyaccess",
-        "fac61745dc0903786fb9ede62a962b399f7348f0bb6f899b8332667591033b9c",
+        "0c66f241989af1c936214db698ec874d883020ad430ab1c1b206e67346166453",
         "THOMASZIMMER13/jellyaccess", "releases/download/android-latest/app-release.apk",
     ),
     ;
