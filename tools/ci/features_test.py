@@ -129,6 +129,11 @@ def fill(label, text):
     adb("shell", "input", "keyevent", "MOVE_END")
     adb("shell", "input", "keyevent", *["DEL"] * 6)
     adb("shell", "input", "text", text)
+    time.sleep(1)
+    # Le clavier cache le bas du formulaire, et prendrait le défilement pour de l'écriture.
+    if "mInputShown=true" in shell("dumpsys input_method"):
+        adb("shell", "input", "keyevent", "BACK")
+        time.sleep(1)
 
 
 def synchronises(folder, log):
@@ -194,9 +199,6 @@ def main():
     adb("shell", "appops", "set", APP, "MANAGE_EXTERNAL_STORAGE", "allow")
     adb("shell", "pm", "grant", APP, "android.permission.POST_NOTIFICATIONS")
     adb("logcat", "-b", "crash", "-c")
-    # Sans clavier à l'écran, qui cacherait le bas des formulaires.
-    for keyboard in shell("ime list -s").split():
-        shell(f"ime disable {keyboard}")
     shell(f"mkdir -p {ESSAI}/sous && echo -n 'Bonjour depuis une autre app' > {ESSAI}/a.txt && echo -n deux > {ESSAI}/sous/b.txt")
 
     opens_a_file()
