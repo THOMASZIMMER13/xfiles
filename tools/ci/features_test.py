@@ -74,6 +74,18 @@ def lists_apps():
     print("OK : gestion des applications")
 
 
+def http(address, request, headers=(), body=""):
+    """Demande faite depuis l'émulateur : (code, réponse entière). Son réseau n'est pas joignable d'ici, et il n'a pas curl."""
+    host, port = address.removeprefix("http://").split(":")
+    lines = [f"{request} HTTP/1.1", f"Host: {host}:{port}", "Connection: close", *headers]
+    if body:
+        lines += ["Content-Type: application/x-www-form-urlencoded", f"Content-Length: {len(body)}"]
+    text = "\\r\\n".join(lines) + "\\r\\n\\r\\n" + body
+    answer = shell(f"(printf '{text}'; sleep 3) | nc -w 15 {host} {port} 2>&1")
+    code = re.match(r"HTTP/1\.1 (\d+)", answer)
+    return (code.group(1) if code else "", answer)
+
+
 def shares_with_a_computer():
     explorer()
     tap(scroll("Accès depuis un ordinateur(, .*)?"))
@@ -89,25 +101,25 @@ def shares_with_a_computer():
     code = code.group(1).replace(" ", "")
     if "isForeground=true" not in shell(f"dumpsys activity services {APP}/.data.web.WebShareService"):
         fail("Le service de l'accès n'est pas au premier plan")
-    curl = "curl -s -m 20 -o /dev/null -w '%{http_code}'"
-    first = shell(f"{curl} {address}/")
-    wrong = shell(f"{curl} -d code=000000x {address}/login")
-    jar = "/data/local/tmp/session"
-    right = shell(f"{curl} -c {jar} -d code={code} {address}/login")
-    page = shell(f"curl -s -m 20 -b {jar} -L {address}/")
+    first, _ = http(address, "GET /")
+    wrong, _ = http(address, "POST /login", body="code=abc")
+    right, answer = http(address, "POST /login", body=f"code={code}")
+    cookie = re.search(r"(?i)set-cookie: (xfiles=[^;]+)", answer)
+    session = [f"Cookie: {cookie.group(1)}"] if cookie else []
+    _, page = http(address, "GET /", session)
     print("Réponses :", first, wrong, right)
-    if first == "200" or right not in ("302", "303") or "Mémoire interne" not in page:
+    if first != "401" or wrong != "401" or right not in ("302", "303") or "Mémoire interne" not in page:
         fail(f"Réponses inattendues ; page : {page[:400]}")
     # Écran éteint, la page répond toujours.
     adb("shell", "input", "keyevent", "SLEEP")
     time.sleep(20)
-    asleep = shell(f"curl -s -m 20 -b {jar} -L {address}/")
+    _, asleep = http(address, "GET /", session)
     adb("shell", "input", "keyevent", "WAKEUP")
     adb("shell", "wm", "dismiss-keyguard")
     if "Mémoire interne" not in asleep:
         fail("Plus de réponse, écran éteint")
     tap(need("Arrêter l'accès"))
-    eventually("l'accès se ferme", lambda: shell(f"{curl} {address}/").endswith("000"), 20)
+    eventually("l'accès se ferme", lambda: http(address, "GET /")[0] == "", 30)
     print("OK : accès depuis un ordinateur")
 
 
