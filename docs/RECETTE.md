@@ -136,7 +136,7 @@ Notation : **D** = toucher deux fois, **G/D** = balayer à gauche/à droite,
 - [ ] Désinstaller Lisio, revenir dans XFiles : « Non installée ».
 - [ ] Rien sur ces applications ailleurs dans XFiles.
 
-## 13. Nouveautés non publiées
+## 13. Nouveautés de la 1.3.0
 
 Ouvrir avec XFiles
 - [ ] Depuis Messages ou Gmail, ouvrir un PDF, un MP3, un ZIP : XFiles est proposé, l'ouvre, et Retour ramène à l'autre app.
