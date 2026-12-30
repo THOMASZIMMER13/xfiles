@@ -19,6 +19,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -48,9 +49,14 @@ data class TransferProgress(
     val totalBytes: Long,
     val doneBytes: Long = 0,
     val currentName: String = "",
+    /** Numéro de l'opération, pour n'annuler que celle qu'on voit. */
+    val id: Long = 0,
 ) {
     val percent: Int get() = if (totalBytes <= 0) 0 else ((doneBytes * 100) / totalBytes).toInt().coerceIn(0, 100)
 }
+
+/** Opération en attente de son tour. */
+data class QueuedOperation(val id: Long, val progress: TransferProgress)
 
 /** Fin d'une opération : message à annoncer, dossier concerné, élément sur lequel poser le focus. */
 data class TransferOutcome(val message: String, val targetDir: String, val focusPath: String?, val failed: Boolean = false)
@@ -69,7 +75,7 @@ data class ConflictAnswer(val choice: ConflictChoice?, val applyToAll: Boolean) 
 /**
  * Exécute les opérations longues (coller, extraire, compresser) hors des écrans : elles continuent quand on
  * change de dossier, d'onglet, ou qu'on quitte l'app ([TransferService] garde l'app en vie et affiche
- * la progression). Une seule opération à la fois.
+ * la progression). Une seule à la fois : les suivantes attendent leur tour dans une file, dans l'ordre demandé.
  */
 class TransferManager(
     private val app: Application,
@@ -87,30 +93,161 @@ class TransferManager(
     val conflict: StateFlow<ConflictPrompt?> = _conflict.asStateFlow()
 
     /** Messages à lire : début d'une opération qui dure, puis bilan. */
-    private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 8)
+    private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 32)
     val messages: SharedFlow<String> = _messages.asSharedFlow()
 
     private val _outcomes = MutableSharedFlow<TransferOutcome>(extraBufferCapacity = 8)
     val outcomes: SharedFlow<TransferOutcome> = _outcomes.asSharedFlow()
 
-    /** Dernier bilan, repris par la notification de fin quand l'app est en arrière-plan. */
-    @Volatile var lastOutcome: TransferOutcome? = null
+    /** Bilans depuis que la file s'est mise en route, repris par la notification de fin quand l'app est en arrière-plan. */
+    @Volatile var summary: String? = null
         private set
 
     @Volatile private var cancelRequested = false
-    private var job: Job? = null
-    private var pendingConflict: CompletableDeferred<ConflictAnswer>? = null
 
-    val isBusy: Boolean get() = job?.isActive == true
+    /** Annulée par Android et non par l'utilisateur : rien à dire. */
+    @Volatile private var cancelQuietly = false
+    @Volatile private var pendingConflict: CompletableDeferred<ConflictAnswer>? = null
 
     /** Échange distant en cours : interrompu par annulation de sa coroutine. */
     @Volatile private var remoteWork: Job? = null
 
-    fun cancel() {
+    /**
+     * Une opération demandée. [key] la reconnaît : la même, demandée deux fois (appui répété), n'est faite qu'une fois.
+     * [owners] : serveurs ou coffres concernés, pour retirer leurs opérations quand l'un d'eux se ferme.
+     */
+    private class Operation(val progress: TransferProgress, val key: Any, val owners: Set<String>, val run: suspend CoroutineScope.() -> TransferOutcome?)
+
+    private val lock = Any()
+    private var nextId = 1L
+    private var current: Operation? = null
+    private val waiting = ArrayDeque<Operation>()
+
+    private val _queue = MutableStateFlow<List<QueuedOperation>>(emptyList())
+
+    /** Opérations en attente, la prochaine d'abord (celle en cours n'y est pas). */
+    val queue: StateFlow<List<QueuedOperation>> = _queue.asStateFlow()
+
+    val isBusy: Boolean get() = synchronized(lock) { current != null }
+
+    private fun publishQueue() {
+        _queue.value = waiting.map { QueuedOperation(it.progress.id, it.progress) }
+    }
+
+    /** Annule l'opération en cours ; si [id] est donné, seulement si c'est bien elle. Les suivantes continuent. */
+    fun cancel(id: Long? = null) = synchronized(lock) {
+        if (current == null || (id != null && current?.progress?.id != id)) return
         cancelRequested = true
         remoteWork?.cancel()
         pendingConflict?.complete(ConflictAnswer(null, false))
         pendingLarge?.complete(false)
+        Unit
+    }
+
+    /** Annule l'opération en cours et vide la file. */
+    fun cancelAll() = synchronized(lock) {
+        waiting.clear()
+        publishQueue()
+        cancel()
+    }
+
+    /** Retire de la file une opération pas encore commencée. */
+    fun remove(id: Long): Boolean = synchronized(lock) {
+        waiting.removeAll { it.progress.id == id }.also { publishQueue() }
+    }
+
+    /** Fait passer [id] juste après l'opération en cours. */
+    fun moveFirst(id: Long): Boolean = synchronized(lock) {
+        val op = waiting.firstOrNull { it.progress.id == id } ?: return false
+        waiting.remove(op)
+        waiting.addFirst(op)
+        publishQueue()
+        true
+    }
+
+    /** Le serveur ou coffre [owner] se ferme : ses opérations en attente sont retirées, celle en cours est annulée. */
+    fun cancelOwned(owner: String) = synchronized(lock) {
+        waiting.removeAll { owner in it.owners }
+        publishQueue()
+        if (current?.owners.orEmpty().contains(owner)) cancel()
+    }
+
+    /** Vrai si l'opération [key] est en cours ou en attente. */
+    fun holds(key: Any): Boolean = synchronized(lock) { current?.key == key || waiting.any { it.key == key } }
+
+    /** Arrête ou retire de la file l'opération [key], sans rien annoncer. */
+    fun stopQuietly(key: Any) = synchronized(lock) {
+        waiting.removeAll { it.key == key }
+        publishQueue()
+        if (current?.key == key) {
+            cancelQuietly = true
+            cancel()
+        }
+    }
+
+    /**
+     * Lance l'opération, ou la met en attente si une autre est en cours (c'est alors annoncé).
+     * @return faux si la même est déjà en cours ou en attente.
+     */
+    private fun submit(progress: TransferProgress, key: Any, owners: Set<String>, quiet: Boolean = false, run: suspend CoroutineScope.() -> TransferOutcome?): Boolean {
+        val op: Operation
+        val position: Int
+        synchronized(lock) {
+            if (current?.key == key || waiting.any { it.key == key }) return false
+            op = Operation(progress.copy(id = nextId++), key, owners, run)
+            position = if (current == null) 0 else waiting.size + 1
+            if (position == 0) {
+                summary = null
+                begin(op)
+            } else {
+                waiting.addLast(op)
+                publishQueue()
+            }
+        }
+        if (position == 0) scope.launch { work(op) }
+        else if (!quiet) _messages.tryEmit(app.resources.getQuantityString(R.plurals.queue_added, position, position, TransferService.titleOf(app, op.progress)))
+        return true
+    }
+
+    /** À appeler sous [lock]. La progression passe d'une opération à l'autre sans interruption : le service reste en place. */
+    private fun begin(op: Operation) {
+        current = op
+        cancelRequested = false
+        cancelQuietly = false
+        _progress.value = op.progress
+    }
+
+    private suspend fun work(first: Operation) {
+        var op = first
+        while (true) {
+            val outcome = try {
+                kotlinx.coroutines.coroutineScope { op.run(this) }
+            } catch (e: CancellationException) {
+                // La file elle-même s'arrête, ou seulement l'opération (elle s'est interrompue toute seule).
+                kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                TransferOutcome(app.getString(R.string.operation_cancelled), "", null, failed = true)
+            }
+            pendingConflict = null
+            _conflict.value = null
+            val next = synchronized(lock) {
+                if (outcome != null && outcome.message.isNotEmpty()) summary = listOfNotNull(summary, outcome.message).joinToString("\n")
+                waiting.removeFirstOrNull().also {
+                    publishQueue()
+                    if (it == null) {
+                        current = null
+                        _progress.value = null
+                    } else {
+                        begin(it)
+                    }
+                }
+            }
+            if (outcome != null) {
+                _messages.emit(outcome.message)
+                // D'autres opérations suivent : le focus ne saute pas d'un résultat à l'autre.
+                _outcomes.emit(if (next == null) outcome else outcome.copy(focusPath = null))
+            }
+            op = next ?: return
+        }
     }
 
     fun answerConflict(answer: ConflictAnswer) {
@@ -130,20 +267,30 @@ class TransferManager(
      * Échange avec un serveur, un compte ou un coffre (audit A-11) : comme une copie locale, il continue quand
      * on quitte le dossier ou l'app, se voit et s'annule de partout. [block] reçoit de quoi signaler
      * l'avancement (fait, total) et renvoie le message de fin (null : rien à dire).
-     * @return faux si une opération est déjà en cours.
+     * @param owners serveurs ou coffres concernés (voir [cancelOwned]).
+     * @param key ce qui distingue cette opération d'une autre au même libellé (chemins concernés).
+     * @param quiet lancée sans l'utilisateur (sauvegarde planifiée) : son début n'est pas annoncé.
+     * @return faux si la même opération est déjà en cours ou en attente.
      */
-    fun launchRemote(label: String, onError: (Throwable) -> String, block: suspend ((Long, Long) -> Unit) -> String?): Boolean {
-        if (isBusy) return false
-        cancelRequested = false
-        _progress.value = TransferProgress(TransferKind.REMOTE, label, "", totalBytes = 0)
-        job = scope.launch {
-            _messages.emit(label)
+    fun launchRemote(
+        label: String,
+        onError: (Throwable) -> String,
+        owners: Set<String> = emptySet(),
+        key: Any? = null,
+        quiet: Boolean = false,
+        /** Élément créé sur le téléphone (dossier, chemin), lu à la fin : le focus y va si son dossier est affiché. */
+        created: () -> Pair<String, String>? = { null },
+        block: suspend ((Long, Long) -> Unit) -> String?,
+    ): Boolean {
+        val start = TransferProgress(TransferKind.REMOTE, label, "", totalBytes = 0)
+        return submit(start, key ?: listOf(owners, label), owners, quiet) {
+            if (!quiet) _messages.emit(label)
             val slow = launch {
                 delay(800)
                 TransferService.start(app)
             }
             var lastPublish = 0L
-            val outcome = try {
+            try {
                 kotlinx.coroutines.supervisorScope {
                     val work = async {
                         block { done, total ->
@@ -156,11 +303,11 @@ class TransferManager(
                     }
                     remoteWork = work
                     if (cancelRequested) work.cancel()
-                    work.await()?.let { TransferOutcome(it, "", null) }
+                    work.await()?.let { message -> created().let { TransferOutcome(message, it?.first.orEmpty(), it?.second) } }
                 }.also { if (it != null) feedback?.success() }
             } catch (e: CancellationException) {
                 if (!cancelRequested) throw e
-                TransferOutcome(app.getString(R.string.remote_cancelled), "", null)
+                if (cancelQuietly) null else TransferOutcome(app.getString(R.string.remote_cancelled), "", null)
             } catch (e: Exception) {
                 feedback?.failure()
                 TransferOutcome(onError(e), "", null, failed = true)
@@ -168,14 +315,7 @@ class TransferManager(
                 slow.cancel()
                 remoteWork = null
             }
-            lastOutcome = outcome
-            _progress.value = null
-            if (outcome != null) {
-                _messages.emit(outcome.message)
-                _outcomes.emit(outcome)
-            }
         }
-        return true
     }
 
     /** Annonce [text] comme un message d'opération, où que l'on soit dans l'app. */
@@ -183,16 +323,16 @@ class TransferManager(
         _messages.tryEmit(text)
     }
 
-    /** Attend la fin de l'opération en cours, s'il y en a une. */
+    /** Attend la fin de l'opération en cours et de celles qui la suivent. */
     suspend fun awaitIdle() {
         _progress.first { it == null }
     }
 
-    /** Colle le presse-papiers dans [dir]. Renvoie false si une opération est déjà en cours. */
+    /** Colle le presse-papiers dans [dir]. Renvoie faux si c'est déjà en cours ou en attente. */
     fun paste(clip: ClipContent, dir: String, folder: String, focusResult: Boolean = true): Boolean {
         val kind = if (clip.mode == TransferMode.COPY) TransferKind.COPY else TransferKind.MOVE
         val subject = subjectFor(clip.items.size, clip.items.first().name)
-        return launchJob(kind, subject, folder, total = { clip.items.sumOf { sizeOf(File(it.path)) } }) { tracker ->
+        return launchJob(kind, subject, folder, key = listOf(kind, clip.items.map { it.path }, dir), total = { clip.items.sumOf { sizeOf(File(it.path)) } }) { tracker ->
             // Vers l'autre panneau : le focus TalkBack reste là où l'on est.
             pasteItems(clip, dir, folder, tracker).let { if (focusResult) it else it.copy(focusPath = null) }
         }
@@ -201,7 +341,7 @@ class TransferManager(
     /** Crée une copie de chaque élément dans son propre dossier (« Rapport 2.pdf »). */
     fun duplicate(items: List<ClipItem>, dir: String, folder: String): Boolean {
         val subject = subjectFor(items.size, items.first().name)
-        return launchJob(TransferKind.COPY, subject, folder, total = { items.sumOf { sizeOf(File(it.path)) } }) { tracker ->
+        return launchJob(TransferKind.COPY, subject, folder, key = listOf("double", items.map { it.path }, dir), total = { items.sumOf { sizeOf(File(it.path)) } }) { tracker ->
             val outcome = pasteItems(ClipContent(items, TransferMode.COPY), dir, folder, tracker)
             val made = outcome.focusPath
             if (made != null && items.size == 1) outcome.copy(message = app.getString(R.string.duplicated, File(made).name)) else outcome
@@ -211,7 +351,7 @@ class TransferManager(
     /** Extrait [prefix] (null = toute l'archive) de [archivePath] dans [targetDir]. */
     fun extract(archivePath: String, prefix: String?, targetDir: String, folder: String, password: String? = null): Boolean {
         val subject = prefix?.substringAfterLast('/') ?: File(archivePath).name
-        return launchJob(TransferKind.EXTRACT, subject, folder, total = {
+        return launchJob(TransferKind.EXTRACT, subject, folder, key = listOf(archivePath, prefix, targetDir), total = {
             Archives.uncompressedSize(Archives.list(archivePath, password), prefix)
         }) { tracker ->
             // F-02 : espace libre vérifié avant de commencer ; taille démesurée confirmée par l'utilisateur.
@@ -240,7 +380,7 @@ class TransferManager(
             val entries = Archives.list(archivePath, password)
             return prefixes.sumOf { Archives.uncompressedSize(entries, it) }
         }
-        return launchJob(TransferKind.EXTRACT, subject, folder, total = { declared() }) { tracker ->
+        return launchJob(TransferKind.EXTRACT, subject, folder, key = listOf(archivePath, prefixes, targetDir), total = { declared() }) { tracker ->
             val total = runCatching { declared() }.getOrDefault(0L)
             val archiveSize = File(archivePath).length()
             val plan = io.github.thomaszimmer13.xfiles.data.archive.ExtractGuard.plan(total, archiveSize, File(targetDir).usableSpace)
@@ -270,7 +410,7 @@ class TransferManager(
     ): Boolean {
         val files = sources.map(::File)
         val subject = subjectFor(files.size, files.first().name)
-        return launchJob(TransferKind.COMPRESS, subject, folder, total = { files.sumOf(::sizeOf) }) { tracker ->
+        return launchJob(TransferKind.COMPRESS, subject, folder, key = listOf(TransferKind.COMPRESS, sources, targetDir, format, name), total = { files.sumOf(::sizeOf) }) { tracker ->
             val dir = File(targetDir)
             val existing = dir.list()?.toList().orEmpty()
             val archiveName = if (name.isNullOrBlank()) {
@@ -310,7 +450,7 @@ class TransferManager(
             }
         }
         val subject = app.resources.getQuantityString(R.plurals.items_count, uris.size, uris.size)
-        return launchJob(TransferKind.IMPORT, subject, folder, total = { incoming.sumOf { it.size.coerceAtLeast(0) } }) { tracker ->
+        return launchJob(TransferKind.IMPORT, subject, folder, key = listOf(uris, targetDir), total = { incoming.sumOf { it.size.coerceAtLeast(0) } }) { tracker ->
             val dir = File(targetDir)
             if (!dir.isDirectory || !dir.canWrite()) throw FileOperationException(FileOperationException.Reason.DENIED, targetDir)
             val saved = mutableListOf<String>()
@@ -383,13 +523,12 @@ class TransferManager(
         kind: TransferKind,
         subject: String,
         folder: String,
+        /** Ce qui distingue cette opération d'une autre (éléments et destination). */
+        key: Any,
         total: () -> Long,
         block: suspend (Tracker) -> TransferOutcome,
     ): Boolean {
-        if (isBusy) return false
-        cancelRequested = false
-        _progress.value = TransferProgress(kind, subject, folder, totalBytes = 0)
-        job = scope.launch {
+        return submit(TransferProgress(kind, subject, folder, totalBytes = 0), key, emptySet()) {
             // Pas de notification ni d'annonce pour une opération instantanée.
             val slow = launch {
                 delay(800)
@@ -413,15 +552,10 @@ class TransferManager(
                 TransferOutcome(app.getString(R.string.op_failed, subject), "", null, failed = true)
             } finally {
                 slow.cancel()
-                _conflict.value = null
             }
-            lastOutcome = outcome
             if (outcome.failed) feedback?.failure() else if (outcome.focusPath != null) feedback?.success()
-            _progress.value = null
-            _messages.emit(outcome.message)
-            _outcomes.emit(outcome)
+            outcome
         }
-        return true
     }
 
     private fun startMessage(kind: TransferKind) = when (kind) {

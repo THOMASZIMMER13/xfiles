@@ -34,11 +34,14 @@ class XFilesApplication : Application() {
             // Scans interrompus trop anciens ; les photos laissées dans le cache par la 1.0.0.
             runCatching { container.scans.purge() }
             runCatching { io.github.thomaszimmer13.xfiles.data.fs.deleteRecursivelyNoFollow(java.io.File(cacheDir, "scan")) }
+            runCatching { container.openedFiles.purge(all = true) }
+            runCatching { container.installedApps.cleanUp() }
             runCatching { container.updater.cleanUp() }
             runCatching { container.otherApps.cleanUp() }
             runCatching { container.transfer.recover() }
             // Renommages interrompus : les fichiers reprennent leur nom.
             runCatching { container.renameJournal.recover() }
+            runCatching { container.sync.checkSchedules() }
         }.start()
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
             override fun onActivityStarted(activity: Activity) {
@@ -91,6 +94,10 @@ class AppContainer(application: Application) {
     val analyzer = io.github.thomaszimmer13.xfiles.data.analysis.StorageAnalyzer { volumeRepository.volumeRoots().map { it.second } }
     val transfers = TransferManager(application, preferences, clipboard, transfer, feedback)
 
+    /** Accès depuis un ordinateur du même réseau. */
+    var webShare = io.github.thomaszimmer13.xfiles.data.web.WebShare(application, volumeRepository, preferences, transfer, trash)
+        @androidx.annotation.VisibleForTesting set
+
     /** Lecteur audio et vidéo intégré. */
     val player = io.github.thomaszimmer13.xfiles.player.PlayerHub(application, preferences, feedback)
 
@@ -106,6 +113,9 @@ class AppContainer(application: Application) {
     var otherApps = io.github.thomaszimmer13.xfiles.data.apps.OtherApps.create(application)
         @androidx.annotation.VisibleForTesting set
 
+    /** Gestion des applications installées. */
+    val installedApps = io.github.thomaszimmer13.xfiles.data.apps.InstalledApps(application, transfer)
+
     /** Pages d'un scan pas encore enregistré. */
     val scans = io.github.thomaszimmer13.xfiles.data.ocr.ScanStore(java.io.File(application.noBackupFilesDir, "scans"))
 
@@ -119,6 +129,12 @@ class AppContainer(application: Application) {
     val shizuku = io.github.thomaszimmer13.xfiles.data.shizuku.ShizukuAccess(application)
     val vaultKeys = io.github.thomaszimmer13.xfiles.data.vault.VaultKeys()
     val remote = io.github.thomaszimmer13.xfiles.data.remote.RemoteSessions(remoteScope, rclone, vaultKeys::get, shizuku::files)
+
+    /** Copies entre le téléphone et les serveurs ; même dossier de passage que rclone, vidé au démarrage. */
+    val copier = io.github.thomaszimmer13.xfiles.data.remote.RemoteCopier(remote, transfer, java.io.File(application.cacheDir, "rclone-transfers"))
+
+    /** Sauvegarde et synchronisation de dossiers. */
+    val sync by lazy { io.github.thomaszimmer13.xfiles.data.sync.SyncManager(application, this) }
 
     /** Coffres chiffrés (rclone crypt). */
     val vaults = io.github.thomaszimmer13.xfiles.data.vault.Vaults(application, rclone, servers, remote, vaultKeys,
@@ -179,6 +195,21 @@ class AppContainer(application: Application) {
         if (lines.isNotEmpty()) editNotice.value = lines.joinToString("\n")
     }
 
+    /** Donne à Android une application en plusieurs morceaux (« .apks ») ; il pose ensuite sa question. */
+    fun installBundle(path: String, name: String) {
+        val started = transfers.launchRemote(
+            app.getString(R.string.bundle_preparing, name),
+            onError = { app.getString(if (it is java.util.zip.ZipException || it is io.github.thomaszimmer13.xfiles.data.source.FileOperationException) R.string.bundle_bad else R.string.bundle_refused, name) },
+            key = listOf("installer", path),
+        ) { report ->
+            kotlinx.coroutines.runInterruptible(kotlinx.coroutines.Dispatchers.IO) {
+                io.github.thomaszimmer13.xfiles.data.apps.BundleInstaller(app).install(java.io.File(path), report)
+            }
+            null
+        }
+        if (!started) transfers.say(app.getString(R.string.transfer_busy))
+    }
+
     /** Verrouillage de l'app ; après une longue absence, les coffres se referment. */
     val appLock = io.github.thomaszimmer13.xfiles.data.security.AppLock(application) { lockVaultsWhenIdle() }
 
@@ -220,8 +251,14 @@ class AppContainer(application: Application) {
     /** Éléments choisis pour le renommage par lot. */
     val pendingRename = io.github.thomaszimmer13.xfiles.ui.rename.PendingRename()
 
+    /** MP3 dont on modifie les informations. */
+    val pendingTags = io.github.thomaszimmer13.xfiles.ui.tags.PendingTags()
+
     /** Partage vers XFiles, choix d'un fichier pour une autre app, raccourci vers un dossier. */
     val incoming = IncomingRequests()
+
+    /** Fichiers qu'une autre app ouvre avec XFiles. */
+    val openedFiles = io.github.thomaszimmer13.xfiles.data.incoming.OpenedFiles(application, { volumeRepository.volumeRoots().map { it.second } })
 
     /** Textes tapés dans l'éditeur et pas encore enregistrés. */
     val drafts = io.github.thomaszimmer13.xfiles.data.document.TextDrafts(java.io.File(application.filesDir, "brouillons"), application.cacheDir)

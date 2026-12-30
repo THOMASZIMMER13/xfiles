@@ -142,7 +142,7 @@ class Audit3UiTest {
         val vm = RemoteFolderViewModel(app)
         vm.load(ShizukuAccess.SERVER_ID, "/Docs")
         compose.waitLooping { !vm.state.value.loading }
-        vm.uploadClipboard()
+        vm.paste()
         compose.waitLooping { !app.container.transfers.isBusy && app.container.transfers.progress.value == null }
         assertEquals(setOf("/Docs/a.txt", "/Docs/b.txt", "/Docs/c.txt"), remote.keys.toSet())
         assertTrue(local.none { it.exists() })

@@ -30,7 +30,7 @@ import io.github.thomaszimmer13.xfiles.data.incoming.IncomingRequest
  * @param onSaveHere null quand on n'est pas dans un dossier (racine, récents…) : le bandeau explique quoi faire.
  */
 @Composable
-fun IncomingBanner(onSaveHere: (() -> Unit)?, busy: Boolean = false) {
+fun IncomingBanner(onSaveHere: (() -> Unit)?) {
     val context = LocalContext.current
     val incoming = (context.applicationContext as XFilesApplication).container.incoming
     val request by incoming.current.collectAsStateWithLifecycle()
@@ -57,7 +57,7 @@ fun IncomingBanner(onSaveHere: (() -> Unit)?, busy: Boolean = false) {
         )
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
             if (isSave && onSaveHere != null) {
-                TextButton(onClick = onSaveHere, enabled = !busy) { Text(stringResource(R.string.action_save_here)) }
+                TextButton(onClick = onSaveHere) { Text(stringResource(R.string.action_save_here)) }
             }
             TextButton(onClick = {
                 incoming.clear()

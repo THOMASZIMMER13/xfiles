@@ -295,7 +295,7 @@
     </plurals>
     <string name="progress_percent">%1$d %%</string>
     <string name="operation_cancelled">Opération annulée.</string>
-    <string name="transfer_busy">Une autre opération est en cours. Attendez sa fin ou annulez-la depuis le bandeau en bas de l\'écran.</string>
+    <string name="transfer_busy">Cette opération est déjà en cours ou en attente.</string>
     <plurals name="items_count">
         <item quantity="one">%1$d élément</item>
         <item quantity="many">%1$d éléments</item>
@@ -333,7 +333,7 @@
     <!-- %1$s : dossier -->
     <string name="search_in">Rechercher dans %1$s</string>
     <string name="search_label">Nom du fichier ou du dossier</string>
-    <string name="search_hint">Tapez une partie du nom. Les majuscules et les accents ne comptent pas.</string>
+    <string name="search_hint">Tapez une partie du nom, ou choisissez des filtres. Les majuscules et les accents ne comptent pas. Vous pouvez aussi écrire *.pdf pour tous les PDF.</string>
     <string name="search_running">Recherche en cours…</string>
     <string name="search_none">Aucun résultat.</string>
     <!-- %1$d : nombre maximal de résultats affichés (toujours plusieurs centaines) -->
@@ -1015,8 +1015,7 @@
     <string name="remote_retry">Réessayer</string>
     <string name="remote_edit_server">Modifier le serveur</string>
     <string name="remote_server_missing">Ce serveur n\'existe plus.</string>
-    <string name="remote_upload_here">Envoyer ici le presse-papiers</string>
-    <string name="remote_clipboard_empty">Presse-papiers vide : dans un dossier du téléphone, utilisez Copier sur des fichiers, puis revenez ici.</string>
+    <string name="remote_clipboard_empty">Presse-papiers vide : utilisez Copier ou Déplacer sur un élément, puis revenez ici.</string>
     <string name="remote_download">Télécharger dans Téléchargements</string>
     <string name="remote_delete">Supprimer du serveur</string>
     <string name="remote_delete_title">Supprimer du serveur ?</string>
@@ -1053,20 +1052,7 @@
         <item quantity="other">%1$d éléments seront supprimés définitivement du serveur (pas de corbeille).</item>
     </plurals>
     <string name="remote_download_short">Télécharger</string>
-    <string name="remote_uploading">Envoi de %1$s</string>
-    <plurals name="remote_uploading_many">
-        <item quantity="one">Envoi de %1$d élément</item>
-        <item quantity="many">Envoi de %1$d éléments</item>
-        <item quantity="other">Envoi de %1$d éléments</item>
-    </plurals>
-    <string name="remote_uploaded">%1$s envoyé.</string>
-    <plurals name="remote_uploaded_many">
-        <item quantity="one">%1$d élément envoyé.</item>
-        <item quantity="many">%1$d éléments envoyés.</item>
-        <item quantity="other">%1$d éléments envoyés.</item>
-    </plurals>
     <string name="remote_cancelled">Transfert annulé.</string>
-    <string name="remote_busy">Un transfert est déjà en cours.</string>
     <string name="remote_host_key_title">Première connexion à ce serveur</string>
     <string name="remote_host_key_message">Empreinte de la clé du serveur : %1$s. Si elle correspond à votre serveur, faites-lui confiance ; XFiles la vérifiera à chaque connexion.</string>
     <string name="remote_host_key_changed_title">Attention : clé du serveur changée</string>
@@ -1277,9 +1263,9 @@
         <item quantity="other">Attention : %1$d dossiers illisibles n\'ont pas pu être inclus.</item>
     </plurals>
     <plurals name="remote_move_kept">
-        <item quantity="one">%1$d original est resté sur le téléphone : son envoi n\'a pas pu être vérifié, ou il n\'a pas pu être supprimé.</item>
-        <item quantity="many">%1$d originaux sont restés sur le téléphone : leur envoi n\'a pas pu être vérifié, ou ils n\'ont pas pu être supprimés.</item>
-        <item quantity="other">%1$d originaux sont restés sur le téléphone : leur envoi n\'a pas pu être vérifié, ou ils n\'ont pas pu être supprimés.</item>
+        <item quantity="one">%1$d original est resté à sa place : sa copie n\'a pas pu être vérifiée, ou il n\'a pas pu être supprimé.</item>
+        <item quantity="many">%1$d originaux sont restés à leur place : leur copie n\'a pas pu être vérifiée, ou ils n\'ont pas pu être supprimés.</item>
+        <item quantity="other">%1$d originaux sont restés à leur place : leur copie n\'a pas pu être vérifiée, ou ils n\'ont pas pu être supprimés.</item>
     </plurals>
     <string name="remote_error_no_space">Pas assez d\'espace libre sur le téléphone.</string>
     <string name="share_too_many">Trop de fichiers : Android ne permet pas d\'en partager plus de %1$d à la fois.</string>
@@ -1290,5 +1276,350 @@
         <item quantity="one">Attention : toutes les copies de %1$d fichier sont cochées, il n\'en restera aucune.</item>
         <item quantity="many">Attention : toutes les copies de %1$d fichiers sont cochées, il n\'en restera aucune.</item>
         <item quantity="other">Attention : toutes les copies de %1$d fichiers sont cochées, il n\'en restera aucune.</item>
+    </plurals>
+
+    <!-- File d'attente des opérations -->
+    <plurals name="queue_added">
+        <item quantity="one">En attente : %2$s. Elle commencera après l\'opération en cours.</item>
+        <item quantity="many">En attente, en position %1$d : %2$s.</item>
+        <item quantity="other">En attente, en position %1$d : %2$s.</item>
+    </plurals>
+    <plurals name="queue_waiting">
+        <item quantity="one">%1$d opération en attente</item>
+        <item quantity="many">%1$d opérations en attente</item>
+        <item quantity="other">%1$d opérations en attente</item>
+    </plurals>
+    <string name="queue_title">Opérations en attente</string>
+    <string name="queue_empty">Plus rien en attente.</string>
+    <string name="queue_first">Faire passer en premier</string>
+    <string name="queue_remove">Retirer de la file</string>
+    <string name="queue_removed">Retirée de la file : %1$s.</string>
+    <string name="queue_moved_first">Passe en premier : %1$s.</string>
+    <string name="queue_cancel_all">Tout annuler</string>
+
+
+    <!-- Tri propre à un dossier -->
+    <string name="sort_only_here">Seulement pour ce dossier</string>
+    <string name="sort_applied_here">Pour ce dossier seulement.</string>
+
+
+    <!-- Serveurs : recherche, favoris -->
+    <string name="remote_folder_on">%1$s, sur %2$s</string>
+    <string name="remote_search_stop">Arrêter la recherche</string>
+    <string name="remote_search_hint">Tapez une partie du nom, puis Rechercher. Les majuscules et les accents ne comptent pas.</string>
+    <plurals name="remote_search_folders">
+        <item quantity="one">%1$d dossier parcouru.</item>
+        <item quantity="many">%1$d dossiers parcourus.</item>
+        <item quantity="other">%1$d dossiers parcourus.</item>
+    </plurals>
+    <plurals name="remote_search_unreadable">
+        <item quantity="one">%1$d dossier est refusé par le serveur.</item>
+        <item quantity="many">%1$d dossiers sont refusés par le serveur.</item>
+        <item quantity="other">%1$d dossiers sont refusés par le serveur.</item>
+    </plurals>
+    <string name="section_remote_favorites">Sur les serveurs</string>
+    <string name="favorite_on_server">sur %1$s</string>
+
+
+    <!-- Ouvrir avec XFiles, depuis une autre app -->
+    <string name="received_title">Fichier reçu</string>
+    <string name="received_loading">Ouverture du fichier…</string>
+    <string name="received_unreadable">Impossible de lire ce fichier : l\'autre application ne le donne pas, ou il n\'existe plus.</string>
+    <string name="received_unsupported">XFiles ne sait pas ouvrir ce type de fichier (%1$s).</string>
+    <string name="received_save">Enregistrer une copie</string>
+    <string name="received_no_access">Pour enregistrer, ouvrez d\'abord XFiles et autorisez l\'accès aux fichiers.</string>
+    <string name="settings_open_files">Proposer XFiles pour ouvrir les fichiers</string>
+    <string name="settings_open_files_detail">Dans les autres applications, « Ouvrir avec » propose XFiles pour les archives, documents, sons et vidéos.</string>
+
+
+    <!-- Filtres de la recherche -->
+    <string name="filters_title">Filtres de recherche</string>
+    <string name="filters_summary">Filtres : %1$s</string>
+    <string name="filters_none">aucun</string>
+    <string name="filters_clear">Effacer les filtres</string>
+    <string name="filters_content">Chercher aussi dans le texte des fichiers (plus long)</string>
+    <string name="filters_content_short">Dans le texte aussi</string>
+    <string name="filters_kind">Genre</string>
+    <string name="filters_period">Modifié</string>
+    <string name="filters_size">Taille</string>
+    <string name="filter_kind_all">Tout</string>
+    <string name="filter_period_any">N\'importe quand</string>
+    <string name="filter_period_today">Aujourd\'hui</string>
+    <string name="filter_period_week">7 derniers jours</string>
+    <string name="filter_period_month">30 derniers jours</string>
+    <string name="filter_period_year">12 derniers mois</string>
+    <string name="filter_period_older">Il y a plus d\'un an</string>
+    <string name="filter_size_any">Toutes les tailles</string>
+    <string name="filter_size_small">Moins de 1 Mo</string>
+    <string name="filter_size_medium">De 1 à 100 Mo</string>
+    <string name="filter_size_large">Plus de 100 Mo</string>
+    <string name="filter_size_huge">Plus de 1 Go</string>
+    <string name="search_excerpt">texte : « %1$s »</string>
+
+
+    <!-- Gestion des applications -->
+    <string name="apps_title">Gestion des applications</string>
+    <string name="apps_row_detail">Ouvrir, enregistrer ou désinstaller</string>
+    <plurals name="apps_count">
+        <item quantity="one">%1$d application</item>
+        <item quantity="many">%1$d applications</item>
+        <item quantity="other">%1$d applications</item>
+    </plurals>
+    <string name="apps_search">Chercher une application</string>
+    <string name="apps_loading">Lecture des applications…</string>
+    <string name="apps_failed">Android n\'a pas donné la liste des applications.</string>
+    <string name="apps_none">Aucune application ne correspond.</string>
+    <string name="apps_display">Affichage : %1$s, %2$s</string>
+    <string name="apps_display_title">Affichage</string>
+    <string name="apps_display_which">Montrer</string>
+    <string name="apps_scope_mine">Applications installées par vous</string>
+    <string name="apps_scope_system">Applications du système</string>
+    <string name="apps_scope_all">Toutes les applications</string>
+    <string name="apps_sort_name">Par nom</string>
+    <string name="apps_sort_size">Par taille, les plus lourdes d\'abord</string>
+    <string name="apps_sort_recent">Par date, mises à jour récentes d\'abord</string>
+    <string name="app_version">version %1$s</string>
+    <string name="app_system">application du système</string>
+    <string name="app_disabled">désactivée</string>
+    <string name="app_save">Enregistrer l\'APK dans Téléchargements</string>
+    <string name="app_share">Partager l\'APK</string>
+    <string name="app_settings">Autorisations et réglages dans Android</string>
+    <string name="app_uninstall">Désinstaller</string>
+    <string name="app_uninstall_updates">Désinstaller les mises à jour</string>
+    <string name="app_uninstalled">%1$s est désinstallée.</string>
+    <string name="app_cannot_open">Cette application ne peut pas être ouverte.</string>
+    <string name="app_exporting">Copie de l\'application %1$s</string>
+    <string name="app_saved">%1$s est enregistré dans Téléchargements.</string>
+    <string name="app_export_failed">Impossible de copier l\'application %1$s.</string>
+    <string name="app_detail_version">Version</string>
+    <string name="app_detail_size">Taille de l\'application, sans ses données</string>
+    <string name="app_detail_installed">Installée le</string>
+    <string name="app_detail_updated">Mise à jour le</string>
+    <string name="app_detail_source">Installée par</string>
+    <string name="app_detail_parts">Nombre de fichiers APK</string>
+    <string name="app_detail_target">Version d\'Android visée (API)</string>
+    <string name="app_package">Nom de paquet</string>
+    <string name="app_copy_package">Copier le nom de paquet</string>
+    <string name="app_package_copied">Nom de paquet copié.</string>
+    <!-- Application en plusieurs morceaux (.apks) -->
+    <string name="bundle_preparing">Préparation de %1$s</string>
+    <string name="bundle_installed">%1$s est installée.</string>
+    <string name="bundle_bad">%1$s n\'est pas une application complète, ou le fichier est abîmé.</string>
+    <string name="bundle_refused">Android a refusé d\'installer %1$s.</string>
+    <string name="bundle_conflict">%1$s : une version signée différemment est déjà installée. Désinstallez-la d\'abord ; ses données seront perdues.</string>
+    <string name="bundle_incompatible">%1$s ne convient pas à ce téléphone.</string>
+
+
+    <!-- Informations des MP3 -->
+    <string name="tags_action">Modifier les informations du MP3</string>
+    <string name="tags_screen">Informations du MP3</string>
+    <string name="tags_screen_one">Informations de %1$s</string>
+    <plurals name="tags_screen_many">
+        <item quantity="one">Informations de %1$d MP3</item>
+        <item quantity="many">Informations de %1$d MP3</item>
+        <item quantity="other">Informations de %1$d MP3</item>
+    </plurals>
+    <string name="tags_loading">Lecture des informations…</string>
+    <string name="tags_many_help">Un champ laissé vide n\'est pas modifié ; un champ rempli l\'est dans tous les fichiers.</string>
+    <string name="tags_number">Numéroter les pistes dans l\'ordre de la liste</string>
+    <string name="tags_differ">%1$s, valeurs différentes</string>
+    <plurals name="tags_unreadable">
+        <item quantity="one">%1$d fichier n\'est pas un MP3 lisible : il ne sera pas modifié.</item>
+        <item quantity="many">%1$d fichiers ne sont pas des MP3 lisibles : ils ne seront pas modifiés.</item>
+        <item quantity="other">%1$d fichiers ne sont pas des MP3 lisibles : ils ne seront pas modifiés.</item>
+    </plurals>
+    <string name="tags_unchanged">Rien n\'a été modifié.</string>
+    <string name="tags_saving">Enregistrement des informations de %1$s</string>
+    <plurals name="tags_saving_many">
+        <item quantity="one">Enregistrement des informations de %1$d MP3</item>
+        <item quantity="many">Enregistrement des informations de %1$d MP3</item>
+        <item quantity="other">Enregistrement des informations de %1$d MP3</item>
+    </plurals>
+    <string name="tags_saved">Informations de %1$s enregistrées.</string>
+    <plurals name="tags_saved_many">
+        <item quantity="one">Informations enregistrées dans %1$d MP3.</item>
+        <item quantity="many">Informations enregistrées dans %1$d MP3.</item>
+        <item quantity="other">Informations enregistrées dans %1$d MP3.</item>
+    </plurals>
+    <string name="tags_failed">Impossible d\'enregistrer les informations de %1$s. Le fichier n\'a pas été modifié.</string>
+    <string name="tag_title">Titre</string>
+    <string name="tag_artist">Artiste</string>
+    <string name="tag_album">Album</string>
+    <string name="tag_album_artist">Artiste de l\'album</string>
+    <string name="tag_track">Piste</string>
+    <string name="tag_disc">Disque</string>
+    <string name="tag_year">Année</string>
+    <string name="tag_genre">Genre</string>
+    <string name="tag_composer">Compositeur</string>
+    <string name="tag_comment">Commentaire</string>
+
+
+    <!-- Accès depuis un ordinateur -->
+    <string name="web_title">Accès depuis un ordinateur</string>
+    <string name="web_row_detail">Gérer les fichiers dans un navigateur, par le Wi-Fi</string>
+    <string name="web_help">Votre ordinateur, sur le même Wi-Fi, pourra parcourir, télécharger et envoyer des fichiers dans son navigateur, sans rien installer. Touchez Démarrer : XFiles vous donnera une adresse à ouvrir et un code à taper.</string>
+    <string name="web_running_help">Sur l\'ordinateur, ouvrez cette adresse dans le navigateur, puis tapez le code.</string>
+    <string name="web_address">Adresse</string>
+    <string name="web_code">Code</string>
+    <string name="web_copy">copier</string>
+    <string name="web_copied">Copié.</string>
+    <string name="web_no_client">Aucun ordinateur connecté.</string>
+    <plurals name="web_clients">
+        <item quantity="one">%1$d navigateur connecté.</item>
+        <item quantity="many">%1$d navigateurs connectés.</item>
+        <item quantity="other">%1$d navigateurs connectés.</item>
+    </plurals>
+    <string name="web_can_write">L\'ordinateur peut ajouter, renommer et mettre à la corbeille</string>
+    <string name="web_start">Démarrer</string>
+    <string name="web_stop">Arrêter l\'accès</string>
+    <string name="web_started">Accès ouvert. Adresse : %1$s. Code : %2$s.</string>
+    <string name="web_stopped">Accès fermé.</string>
+    <string name="web_no_network">Pas de Wi-Fi. Connectez le téléphone au même Wi-Fi que l\'ordinateur, puis recommencez.</string>
+    <string name="web_cannot_start">Impossible d\'ouvrir l\'accès sur ce réseau.</string>
+    <string name="web_stopped_idle">Accès fermé : personne ne s\'en est servi depuis une demi-heure.</string>
+    <string name="web_stopped_network">Accès fermé : le téléphone a changé de réseau.</string>
+    <string name="web_warning">L\'échange n\'est pas chiffré : servez-vous-en chez vous, pas sur un Wi-Fi public. L\'ordinateur ne voit ni la corbeille, ni les coffres ouverts, ni les serveurs. L\'accès se ferme seul après une demi-heure sans visite.</string>
+    <string name="web_notification">Ouvert sur %1$s</string>
+    <!-- Pages vues sur l'ordinateur ; {nom} et {n} sont remplacés dans la page. -->
+    <string name="web_login_title">Fichiers du téléphone</string>
+    <string name="web_login_label">Code affiché sur le téléphone</string>
+    <string name="web_login_button">Entrer</string>
+    <string name="web_login_wrong">Code incorrect.</string>
+    <string name="web_login_blocked">Trop d\'essais. Attendez une minute, puis recommencez.</string>
+    <string name="web_home">Emplacements</string>
+    <string name="web_crumbs">Emplacement</string>
+    <string name="web_caption">Contenu de %1$s, éléments : %2$d</string>
+    <string name="web_actions">Actions</string>
+    <string name="web_zip">Télécharger en zip</string>
+    <string name="web_zip_of">Télécharger en zip %1$s</string>
+    <string name="web_rename_of">Renommer %1$s</string>
+    <string name="web_trash_of">Mettre %1$s à la corbeille</string>
+    <string name="web_add">Ajouter dans ce dossier</string>
+    <string name="web_upload_label">Fichiers à envoyer sur le téléphone</string>
+    <string name="web_upload_button">Envoyer</string>
+    <string name="web_folder_label">Nom du nouveau dossier</string>
+    <string name="web_uploading">Envoi de {nom}, {n} %%</string>
+    <string name="web_uploaded">Fichiers envoyés : {n}.</string>
+    <string name="web_failed">Échecs : {n}. {nom}</string>
+    <string name="web_trash_confirm">Mettre {nom} à la corbeille du téléphone ?</string>
+    <string name="web_trashed">{nom} est à la corbeille.</string>
+    <string name="web_rename_prompt">Nouveau nom de {nom}</string>
+    <string name="web_renamed">Nouveau nom : {nom}.</string>
+    <string name="web_created">Dossier {nom} créé.</string>
+    <string name="web_no_file">Choisissez d\'abord des fichiers.</string>
+    <string name="web_offline">Le téléphone ne répond plus. Vérifiez que l\'accès est toujours ouvert.</string>
+    <string name="web_error">Le téléphone n\'a pas pu répondre à cette demande.</string>
+    <string name="web_error_code">Tapez d\'abord le code affiché sur le téléphone.</string>
+    <string name="web_error_missing">Introuvable sur le téléphone.</string>
+    <string name="web_error_exists">Ce nom existe déjà.</string>
+    <string name="web_error_space">Pas assez de place sur le téléphone.</string>
+    <string name="web_error_refused">Refusé par le téléphone.</string>
+    <string name="web_error_name">Ce nom n\'est pas possible.</string>
+
+    <!-- Sauvegarde et synchronisation -->
+    <string name="sync_title">Sauvegarde et synchronisation</string>
+    <string name="sync_row_detail">Copier un dossier vers un serveur ou un compte, ou les garder identiques</string>
+    <string name="sync_help">Aucune tâche pour l\'instant. Une tâche relie un dossier du téléphone à un dossier d\'un serveur ou d\'un compte en ligne, et n\'envoie que ce qui a changé.</string>
+    <string name="sync_no_server">Ajoutez d\'abord un serveur ou un compte en ligne, dans l\'onglet Explorer.</string>
+    <string name="sync_new">Nouvelle tâche</string>
+    <string name="sync_edit">Modifier la tâche</string>
+    <plurals name="sync_count">
+        <item quantity="one">%d tâche</item>
+        <item quantity="other">%d tâches</item>
+    </plurals>
+    <string name="sync_run">Lancer maintenant</string>
+    <string name="sync_edit_action">Modifier</string>
+    <string name="sync_pause">Suspendre</string>
+    <string name="sync_resume">Reprendre</string>
+    <string name="sync_paused">suspendue</string>
+    <string name="sync_paused_done">%1$s suspendue. Elle ne se lancera plus toute seule.</string>
+    <string name="sync_resumed_done">%1$s reprise.</string>
+    <string name="sync_running">en cours</string>
+    <string name="sync_never">jamais lancée</string>
+    <string name="sync_last_verb">dernier passage</string>
+    <string name="sync_started">%1$s : début</string>
+    <string name="sync_confirm_deletes">Confirmer les suppressions</string>
+    <plurals name="sync_confirm_deletes_title">
+        <item quantity="one">Supprimer %d fichier ?</item>
+        <item quantity="other">Supprimer %d fichiers ?</item>
+    </plurals>
+    <string name="sync_confirm_deletes_message">Ces fichiers ont disparu d\'un côté. Si vous les avez bien supprimés, confirmez pour les supprimer aussi de l\'autre. Sinon, annulez et vérifiez le dossier. Sur le téléphone, ils vont dans la corbeille ; sur un serveur, la suppression est le plus souvent définitive.</string>
+    <string name="sync_delete_title">Supprimer la tâche %1$s ?</string>
+    <string name="sync_delete_message">Aucun fichier n\'est supprimé, ni sur le téléphone, ni sur le serveur.</string>
+    <string name="sync_deleted_task">Tâche %1$s supprimée.</string>
+    <string name="sync_saved">Tâche %1$s enregistrée.</string>
+    <string name="sync_name">Nom de la tâche</string>
+    <string name="sync_local">Dossier du téléphone</string>
+    <string name="sync_remote">Dossier du serveur ou du compte</string>
+    <string name="sync_choose">à choisir</string>
+    <string name="sync_choose_action">choisir un dossier</string>
+    <string name="sync_direction">Sens</string>
+    <string name="sync_backup">Sauvegarder : du téléphone vers le serveur</string>
+    <string name="sync_fetch">Récupérer : du serveur vers le téléphone</string>
+    <string name="sync_both">Synchroniser dans les deux sens</string>
+    <string name="sync_backup_short">sauvegarde vers %1$s</string>
+    <string name="sync_fetch_short">récupération depuis %1$s</string>
+    <string name="sync_both_short">synchronisation avec %1$s</string>
+    <string name="sync_unknown_server">un serveur supprimé</string>
+    <string name="sync_deletes">Reporter aussi les suppressions</string>
+    <string name="sync_deletes_help">Sans cette case, un fichier supprimé d\'un côté reste de l\'autre.</string>
+    <string name="sync_when">Quand</string>
+    <string name="sync_manual">Seulement à la demande</string>
+    <string name="sync_six_hours">Toutes les 6 heures</string>
+    <string name="sync_day">Tous les jours</string>
+    <string name="sync_week">Toutes les semaines</string>
+    <string name="sync_when_help">Android choisit le moment exact. Le tout premier passage, s\'il est long, se fait mieux avec « Lancer maintenant ».</string>
+    <string name="sync_wifi">Seulement en Wi-Fi</string>
+    <string name="sync_charging">Seulement pendant la charge</string>
+    <string name="sync_need_local">Choisissez le dossier du téléphone.</string>
+    <string name="sync_need_remote">Choisissez le dossier du serveur ou du compte.</string>
+    <string name="sync_discard_title">Quitter sans enregistrer ?</string>
+    <string name="sync_discard_message">Les changements de cette tâche seront perdus.</string>
+    <string name="sync_discard">Quitter</string>
+    <string name="sync_other_version">%1$s (autre version du %2$s)</string>
+    <string name="sync_nothing">déjà à jour.</string>
+    <string name="sync_local_missing">le dossier du téléphone est introuvable ou illisible. Rien n\'a été changé.</string>
+    <string name="sync_remote_missing">le dossier n\'existe plus sur le serveur. Rien n\'a été changé.</string>
+    <plurals name="sync_uploaded">
+        <item quantity="one">%d fichier envoyé</item>
+        <item quantity="other">%d fichiers envoyés</item>
+    </plurals>
+    <plurals name="sync_downloaded">
+        <item quantity="one">%d fichier reçu</item>
+        <item quantity="other">%d fichiers reçus</item>
+    </plurals>
+    <plurals name="sync_deleted">
+        <item quantity="one">%d fichier supprimé</item>
+        <item quantity="other">%d fichiers supprimés</item>
+    </plurals>
+    <plurals name="sync_conflicts">
+        <item quantity="one">%d fichier changé des deux côtés : les deux versions sont gardées.</item>
+        <item quantity="other">%d fichiers changés des deux côtés : les deux versions sont gardées.</item>
+    </plurals>
+    <plurals name="sync_failures">
+        <item quantity="one">%1$d échec : %2$s.</item>
+        <item quantity="other">%1$d échecs, dont %2$s.</item>
+    </plurals>
+    <plurals name="sync_collisions">
+        <item quantity="one">%1$d élément laissé de côté, son nom est déjà pris autrement : %2$s.</item>
+        <item quantity="other">%1$d éléments laissés de côté, leur nom est déjà pris autrement, dont %2$s.</item>
+    </plurals>
+    <plurals name="sync_held">
+        <item quantity="one">%d suppression attend votre accord : action « Confirmer les suppressions ».</item>
+        <item quantity="other">%d suppressions attendent votre accord : action « Confirmer les suppressions ».</item>
+    </plurals>
+
+    <!-- Choix d'un dossier -->
+    <string name="picker_phone">Stockages du téléphone</string>
+    <string name="picker_servers">Serveurs et comptes</string>
+    <string name="picker_choose">Choisir ce dossier</string>
+    <string name="picker_loading">Lecture du dossier…</string>
+    <string name="picker_empty">Aucun sous-dossier.</string>
+    <string name="picker_failed">Ce dossier ne peut pas être lu.</string>
+    <string name="picker_create_failed">Le dossier n\'a pas pu être créé.</string>
+    <string name="picker_retry">Réessayer</string>
+    <plurals name="picker_count">
+        <item quantity="one">%1$s, %2$d dossier</item>
+        <item quantity="other">%1$s, %2$d dossiers</item>
     </plurals>
 </resources>

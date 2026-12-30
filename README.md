@@ -17,13 +17,18 @@ Logiciel libre (GPL-3.0), sans publicité ni pistage.
 - Onglets **Récents**, **Favoris**, **Explorer** ; mémoire interne, carte SD, clé USB (annoncées au branchement et au retrait), catégories (Images, Vidéos, Audio, Documents, Archives, APK).
 - Créer, renommer (aussi **par lot**), copier, déplacer, dupliquer, partager, compresser ; **sélection multiple**.
 - **Corbeille** par volume avec restauration, purge après 30 jours.
-- **Recherche** par nom (sans tenir compte des majuscules ni des accents) ; **nettoyage** (gros fichiers, doublons, anciens téléchargements).
+- **Recherche** par nom (sans tenir compte des majuscules ni des accents, avec * et ?), type, date, taille, et dans le texte des documents ; **nettoyage** (gros fichiers, doublons, anciens téléchargements).
 - **Archives** : parcourir, ouvrir, extraire, comme des dossiers. Formats lus :
   - zip, 7z, tar, gz, bz2 et xz ;
   - **RAR 4 et RAR 5**, images **ISO**, par libarchive (licence BSD) compilée avec le NDK ; les RAR chiffrés sont reconnus mais pas extraits.
 
   Création en zip (AES-256 facultatif), 7z ou tar.gz. Garde-fou contre les archives piégées : ratio, taille et chemins hors du dossier refusés.
 - Opérations longues en **arrière-plan** avec notification et annulation. L'avancement est lu par paliers de 10 %. L'espace libre et la limite de 4 Go du FAT32 sont vérifiés avant de commencer.
+  Une opération demandée pendant une autre attend son tour dans une **file**.
+- **Sauvegarde et synchronisation** d'un dossier avec un serveur ou un compte, à la demande ou planifiées ; aucune version n'est écrasée sans qu'on l'ait remplacée soi-même.
+- **Accès depuis un ordinateur** du même réseau, par une page web accessible protégée par un code.
+- **Gestion des applications** : ouvrir, enregistrer ou partager l'APK, désinstaller.
+- **Ouvrir avec XFiles** depuis une autre app ; **informations des MP3** ; tri propre à un dossier.
 - **Onglets** et **double panneau** (facultatifs), copie directe d'un panneau à l'autre.
 - **Lecteur audio et vidéo** (FFmpeg, sous-titres, audiodescription) et **lecteur de documents** (txt, PDF, docx, odt, epub), un paragraphe par arrêt TalkBack ; éditeur de texte.
 - **Reconnaissance de texte** (PaddleOCR, sur le téléphone) et **scanner de documents** guidé à la voix.
@@ -31,7 +36,8 @@ Logiciel libre (GPL-3.0), sans publicité ni pistage.
   - SMB 2/3 (signature, et chiffrement si le serveur le propose) ;
   - SFTP, par mot de passe ou clé privée, avec l'empreinte du serveur vérifiée ;
   - WebDAV, avec HTTP en clair limité au réseau local ;
-  - FTP et FTPS.
+  - FTP et FTPS ;
+  - tri, recherche, favoris, copie d'un serveur à l'autre.
 - **Comptes en ligne** : Drive, OneDrive, Dropbox, Box, pCloud, Yandex, par rclone (connexion dans le navigateur).
 - **Coffres chiffrés**, compatibles avec rclone crypt.
 - **Verrouillage** par empreinte ou code ; dossiers **Android/data**, obb et media avec Shizuku (facultatif).
@@ -141,6 +147,13 @@ elle est limitée à 100 comptes et affiche un avertissement à la connexion.
   vérifiés avant l'installeur d'Android ; aucune demande au réseau avant « Installer ».
 - **Mises à jour** : recherche sur les versions publiées de ce dépôt, à la demande ou une fois par jour au plus (option
   désactivée au départ) ; empreinte, signature et numéro vérifiés avant l'installeur d'Android.
+- **Accès depuis un ordinateur** : fermé au départ ; seulement sur l'adresse du réseau local, avec un code neuf à chaque
+  démarrage (cinq erreurs bloquent une minute) ; s'arrête après 30 minutes sans visite ou si le réseau change ; un fichier
+  n'est jamais remplacé, et une suppression va dans la corbeille. La liaison **n'est pas chiffrée** : à n'utiliser que
+  sur un réseau de confiance.
+- **Synchronisation** : un envoi n'apparaît sous son nom qu'une fois complet ; un dossier illisible ou absent n'est jamais pris
+  pour un dossier vide ; ni les coffres, ni les fichiers cachés, ni les liens symboliques n'en font partie.
+- **Fichiers confiés par une autre app** : ouverts sur place s'ils sont dans le stockage partagé, sinon dans une copie privée effacée ensuite.
 - **Réseau** : HTTP en clair seulement vers le réseau local ; analyse WebDAV protégée contre XXE.
 
 ## Licence

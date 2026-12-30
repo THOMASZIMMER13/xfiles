@@ -127,15 +127,26 @@ class ZipViewModel(application: Application) : AndroidViewModel(application) {
         list(zipPath, passwordGate.knownPassword(zipPath))
     }
 
-    /** Nom du dossier qui contient l'archive (destination des extractions). */
+    /**
+     * Où extraire : à côté de l'archive, ou dans Téléchargements si ce n'est qu'une copie de passage (archive d'un
+     * serveur, ou ouverte depuis une autre app) : à côté, le résultat serait invisible puis effacé.
+     */
+    internal fun targetDir(zipPath: String): String? =
+        if (io.github.thomaszimmer13.xfiles.data.fs.Ephemeral.isEphemeral(zipPath, getApplication<Application>().cacheDir)) {
+            io.github.thomaszimmer13.xfiles.data.media.Categories.downloadsDir().path
+        } else {
+            File(zipPath).parent
+        }
+
+    /** Nom du dossier où l'on extrait. */
     fun parentName(zipPath: String): String {
-        val parent = File(zipPath).parent.orEmpty()
+        val parent = targetDir(zipPath).orEmpty()
         return Breadcrumbs.of(parent, volumes.volumeRoots()).lastOrNull()?.name ?: File(parent).name
     }
 
     /** Extrait [entry] (null = toute l'archive) à côté de l'archive. */
     fun extract(zipPath: String, entry: ArchiveEntry?) {
-        val parent = File(zipPath).parent ?: return
+        val parent = targetDir(zipPath) ?: return
         passwordGate.run(zipPath, File(zipPath).name) { password ->
             if (!transfers.extract(zipPath, entry?.path, parent, parentName(zipPath), password)) {
                 announcer.announce(getApplication<Application>().getString(R.string.transfer_busy))
@@ -217,7 +228,7 @@ class ZipViewModel(application: Application) : AndroidViewModel(application) {
     fun extractSelection(zipPath: String, children: List<ArchiveEntry>) {
         val prefixes = children.filter { it.path in _selection.value.selected }.map { it.path }
         if (prefixes.isEmpty()) return
-        val parent = File(zipPath).parent ?: return
+        val parent = targetDir(zipPath) ?: return
         _selection.value = Selection()
         passwordGate.run(zipPath, File(zipPath).name) { password ->
             if (!transfers.extractMany(zipPath, prefixes, parent, parentName(zipPath), password)) {

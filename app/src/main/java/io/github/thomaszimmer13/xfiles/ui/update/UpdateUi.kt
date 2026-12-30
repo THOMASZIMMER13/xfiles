@@ -123,7 +123,7 @@ class UpdateViewModel(application: Application) : AndroidViewModel(application) 
             _state.update { it.copy(ready = true, asking = true) }
             null
         }
-        if (!started) container.transfers.say(text(R.string.remote_busy))
+        if (!started) container.transfers.say(text(R.string.transfer_busy))
     }
 
     fun later() = _state.update { it.copy(asking = false) }

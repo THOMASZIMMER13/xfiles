@@ -19,6 +19,7 @@ import io.github.thomaszimmer13.xfiles.XFilesApplication
 import android.app.Activity
 import android.content.ContextWrapper
 import android.content.Intent
+import io.github.thomaszimmer13.xfiles.data.apps.InstalledApps
 import io.github.thomaszimmer13.xfiles.data.archive.isArchive
 import io.github.thomaszimmer13.xfiles.data.incoming.IncomingRequest
 import io.github.thomaszimmer13.xfiles.data.incoming.IncomingRequests
@@ -45,6 +46,7 @@ class FileLauncher internal constructor(
     private val incoming: IncomingRequests,
     private val player: PlayerHub,
     private val builtinDocuments: () -> Boolean,
+    private val installBundle: (path: String, name: String) -> Unit,
 ) {
     /** Ajoute des fichiers audio ou vidéo à la file de lecture. */
     fun enqueue(paths: List<String>) = player.enqueue(paths)
@@ -60,6 +62,11 @@ class FileLauncher internal constructor(
             isArchive(name) -> {
                 record(path)
                 onRoute(Routes.zip(path))
+            }
+            // Application en plusieurs morceaux (« .apks ») : Android n'a pas d'app pour l'installer.
+            InstalledApps.isBundle(name) -> {
+                record(path)
+                installBundle(path, name)
             }
             // Audio, vidéo et listes m3u : lecteur intégré (sauf si désactivé dans les réglages).
             player.handles(name) -> {
@@ -152,6 +159,7 @@ fun rememberFileLauncher(onRoute: (String) -> Unit, onProblem: (String) -> Unit)
             onProblem = { problem(it) },
             record = { path -> scope.launch { preferences.recordOpened(path) } },
             texts = texts,
+            installBundle = { path, name -> container.installBundle(path, name) },
             builtinDocuments = { documents.value },
         )
     }

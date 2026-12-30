@@ -56,6 +56,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.thomaszimmer13.xfiles.ui.components.ActionsDropdown
 import io.github.thomaszimmer13.xfiles.ui.components.RowAction
+import io.github.thomaszimmer13.xfiles.ui.components.SelectionExtra
+import io.github.thomaszimmer13.xfiles.ui.tags.PendingTags
 import io.github.thomaszimmer13.xfiles.ui.components.RowMenu
 import io.github.thomaszimmer13.xfiles.ui.components.asCustomActions
 import io.github.thomaszimmer13.xfiles.R
@@ -144,6 +146,7 @@ fun FolderScreen(
         enqueue = { item -> launcher.enqueue(listOf(item.path)) },
         recognizeText = { item -> onOpen(Routes.ocr(item.path)) },
         addToPlaylist = { item -> playlistPath = item.path },
+        editTags = { item -> onOpen(Routes.tags(viewModel.prepareTags(listOf(item)))) },
         addShortcut = { item ->
             if (!Shortcuts.pinFolder(context, item.path, item.name)) viewModel.announcer.announce(shortcutUnsupported)
         },
@@ -271,13 +274,12 @@ fun FolderScreen(
         }
         if (ready) Breadcrumb(state.crumbs, rootLabel, onJump)
         if (!state.selecting && loaded && !state.error) {
-            IncomingBanner(onSaveHere = { withNotifications { viewModel.saveIncomingHere() } }, busy = state.transfer != null)
+            IncomingBanner(onSaveHere = { withNotifications { viewModel.saveIncomingHere() } })
         }
         val clip = state.clipboard
         if (clip != null && !state.selecting && loaded && !state.error) {
             ClipboardBanner(
                 clip = clip,
-                busy = state.transfer != null,
                 onPaste = { withNotifications { viewModel.paste() } },
                 onClear = viewModel::clearClipboard,
             )
@@ -322,6 +324,11 @@ fun FolderScreen(
                     }
                 },
                 onTrash = { if (state.confirmTrash) confirmSelectionTrash = true else viewModel.moveSelectionToTrash() },
+                // Seulement des MP3 cochés : leurs informations se modifient ensemble.
+                extras = viewModel.selectedItems().let { chosen ->
+                    if (chosen.isEmpty() || chosen.any { it.isDirectory || !PendingTags.canEdit(it.name) }) emptyList()
+                    else listOf(SelectionExtra(R.drawable.ic_music, stringResource(R.string.tags_action)) { onOpen(Routes.tags(viewModel.prepareTags(viewModel.selectedItems()))) })
+                },
             )
         }
         StatusMessage(announcement)
@@ -346,10 +353,10 @@ fun FolderScreen(
 
     if (showSortDialog) {
         SortDialog(
-            initial = state.sort,
-            onApply = {
+            folder = state.folderSort,
+            onApply = { options, onlyHere ->
                 showSortDialog = false
-                viewModel.applySort(it)
+                viewModel.applySort(options, onlyHere)
             },
             onDismiss = { showSortDialog = false },
         )
@@ -490,6 +497,8 @@ private class FileRowActions(
     val recognizeText: (FileItem) -> Unit,
     /** Audio : ajouter à une liste m3u. */
     val addToPlaylist: (FileItem) -> Unit,
+    /** MP3 : modifier le titre, l'artiste, l'album… */
+    val editTags: (FileItem) -> Unit,
     /** Dossier : raccourci sur l'écran d'accueil. */
     val addShortcut: (FileItem) -> Unit,
     /** Entre en mode sélection en cochant cet élément. */
@@ -503,7 +512,7 @@ private class FileRowActions(
  * et « Vider le presse-papiers ». Placé juste après le fil d'Ariane pour être trouvé sans parcourir la liste.
  */
 @Composable
-private fun ClipboardBanner(clip: ClipContent, busy: Boolean, onPaste: () -> Unit, onClear: () -> Unit) {
+internal fun ClipboardBanner(clip: ClipContent, onPaste: () -> Unit, onClear: () -> Unit) {
     val count = clip.items.size
     val copy = clip.mode == TransferMode.COPY
     val text = pluralStringResource(
@@ -521,13 +530,13 @@ private fun ClipboardBanner(clip: ClipContent, busy: Boolean, onPaste: () -> Uni
             modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp),
         )
         Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
-            // Pendant une autre opération, le bouton reste actif : il annonce qu'il faut attendre.
+            // Pendant une autre opération, le collage se met en file d'attente.
             TextButton(onClick = onPaste) {
                 Icon(painterResource(R.drawable.ic_paste), contentDescription = null)
                 Spacer(Modifier.width(8.dp))
                 Text(stringResource(if (copy) R.string.action_paste_here else R.string.action_move_here))
             }
-            TextButton(onClick = onClear, enabled = !busy) {
+            TextButton(onClick = onClear) {
                 Text(stringResource(R.string.action_clear_clipboard))
             }
         }
@@ -606,6 +615,7 @@ private fun FileRow(
     val ocrLabel = stringResource(R.string.ocr_action)
     val addPlaylistLabel = stringResource(R.string.player_add_to_playlist)
     val shortcutLabel = stringResource(R.string.action_add_shortcut)
+    val tagsLabel = stringResource(R.string.tags_action)
     val checkLabel = stringResource(if (selected) R.string.toggle_unselect else R.string.toggle_select)
     val newTabLabel = stringResource(R.string.action_open_new_tab)
     val copyOtherLabel = stringResource(R.string.action_copy_other_pane, actions.otherName)
@@ -631,6 +641,9 @@ private fun FileRow(
         }
         if (!item.isDirectory && MediaKinds.isAudio(item.name)) {
             add(RowAction(addPlaylistLabel) { actions.addToPlaylist(item) })
+        }
+        if (!item.isDirectory && PendingTags.canEdit(item.name)) {
+            add(RowAction(tagsLabel) { actions.editTags(item) })
         }
         if (!item.isDirectory && isArchive(item.name)) {
             add(RowAction(extractLabel) { actions.extract(item) })

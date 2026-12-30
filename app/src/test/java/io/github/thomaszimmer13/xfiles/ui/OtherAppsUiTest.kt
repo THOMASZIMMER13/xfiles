@@ -152,6 +152,9 @@ class OtherAppsUiTest {
                 val state = vm.states.value.getValue(lisio)
                 state == OtherAppState.Installing || (state is OtherAppState.Downloading && state.percent >= (n + 1) * 10 - 1)
             }
+            // L'annonce de ce palier est publiée par le fil principal : l'entendre avant de laisser venir la suite.
+            org.robolectric.shadows.ShadowLooper.idleMainLooper()
+            listen(vm)
         }
         compose.waitLooping { listen(vm); vm.states.value[lisio] == OtherAppState.Installing && said.last().startsWith("Lisio est prête") }
         val percents = said.mapNotNull { Regex("""Téléchargement de Lisio, (\d+) %""").matchEntire(it)?.groupValues?.get(1)?.toInt() }

@@ -57,6 +57,8 @@ fun ItemRow(
     selecting: Boolean = false,
     selected: Boolean = false,
     onToggle: (() -> Unit)? = null,
+    /** Image propre à la ligne (icône d'une application), à la place de [icon] ; toujours décorative. */
+    leading: (@Composable () -> Unit)? = null,
 ) {
     val checkLabel = stringResource(if (selected) io.github.thomaszimmer13.xfiles.R.string.toggle_unselect else io.github.thomaszimmer13.xfiles.R.string.toggle_select)
     val checking = selecting && onToggle != null
@@ -91,6 +93,8 @@ fun ItemRow(
             if (checking) {
                 // Décoratif : l'état est déjà porté par la ligne (case à cocher pour TalkBack).
                 Checkbox(checked = selected, onCheckedChange = null)
+            } else if (leading != null) {
+                leading()
             } else {
                 Icon(painterResource(icon), contentDescription = null, tint = MaterialTheme.colorScheme.primary)
             }

@@ -32,6 +32,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import io.github.thomaszimmer13.xfiles.R
+import io.github.thomaszimmer13.xfiles.data.prefs.FolderSort
 import io.github.thomaszimmer13.xfiles.domain.SortKey
 import io.github.thomaszimmer13.xfiles.domain.SortOptions
 
@@ -39,10 +40,15 @@ import io.github.thomaszimmer13.xfiles.domain.SortOptions
  * Dialogue « Trier et afficher ».
  * Chaque choix est un seul élément TalkBack (« Date de modification, case d'option, sélectionnée »),
  * groupé avec ses voisins ; les sous-titres « Trier par » et « Ordre » sont des titres.
+ *
+ * @param folder tri du dossier affiché : la case « Seulement pour ce dossier » est cochée s'il a le sien ; la décocher
+ * remontre le tri général.
+ * @param canBeOwn faux dans un coffre : ses noms de dossiers ne doivent pas être écrits dans les réglages.
  */
 @Composable
-fun SortDialog(initial: SortOptions, onApply: (SortOptions) -> Unit, onDismiss: () -> Unit) {
-    var options by remember { mutableStateOf(initial) }
+fun SortDialog(folder: FolderSort, canBeOwn: Boolean = true, onApply: (SortOptions, onlyHere: Boolean) -> Unit, onDismiss: () -> Unit) {
+    var options by remember { mutableStateOf(folder.options) }
+    var onlyHere by remember { mutableStateOf(folder.own) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -77,26 +83,17 @@ fun SortDialog(initial: SortOptions, onApply: (SortOptions) -> Unit, onDismiss: 
                     }
                 }
 
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 48.dp)
-                        .toggleable(
-                            value = options.showHidden,
-                            role = Role.Checkbox,
-                            onValueChange = { options = options.copy(showHidden = it) },
-                        )
-                        .padding(top = 8.dp),
-                ) {
-                    Checkbox(checked = options.showHidden, onCheckedChange = null)
-                    Spacer(Modifier.width(12.dp))
-                    Text(stringResource(R.string.show_hidden))
+                if (canBeOwn) {
+                    CheckRow(stringResource(R.string.sort_only_here), onlyHere) {
+                        onlyHere = it
+                        if (!it) options = folder.general.copy(showHidden = options.showHidden)
+                    }
                 }
+                CheckRow(stringResource(R.string.show_hidden), options.showHidden) { options = options.copy(showHidden = it) }
             }
         },
         confirmButton = {
-            TextButton(onClick = { onApply(options) }) { Text(stringResource(R.string.action_apply)) }
+            TextButton(onClick = { onApply(options, onlyHere) }) { Text(stringResource(R.string.action_apply)) }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) }
@@ -105,7 +102,7 @@ fun SortDialog(initial: SortOptions, onApply: (SortOptions) -> Unit, onDismiss: 
 }
 
 @Composable
-private fun DialogSubtitle(text: String) {
+internal fun DialogSubtitle(text: String) {
     Text(
         text = text,
         style = MaterialTheme.typography.titleSmall,
@@ -116,8 +113,25 @@ private fun DialogSubtitle(text: String) {
     )
 }
 
+/** Case à cocher d'un dialogue : un seul élément TalkBack. */
 @Composable
-private fun RadioRow(label: String, selected: Boolean, onSelect: () -> Unit) {
+internal fun CheckRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .toggleable(value = checked, role = Role.Checkbox, onValueChange = onChange),
+    ) {
+        Checkbox(checked = checked, onCheckedChange = null)
+        Spacer(Modifier.width(12.dp))
+        Text(label)
+    }
+}
+
+/** Choix d'un dialogue, dans un `selectableGroup` : un seul élément TalkBack. */
+@Composable
+internal fun RadioRow(label: String, selected: Boolean, onSelect: () -> Unit) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier

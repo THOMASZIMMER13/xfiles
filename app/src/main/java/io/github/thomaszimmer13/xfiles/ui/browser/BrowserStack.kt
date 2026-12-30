@@ -48,16 +48,32 @@ object Routes {
     private const val CATEGORY = "xfiles:categorie:"
     private const val CLEANUP = "xfiles:nettoyage:"
     const val STORAGE = "xfiles:stockage"
+    /** Accès depuis un ordinateur. */
+    const val WEB = "xfiles:ordinateur"
+    /** Sauvegarde et synchronisation de dossiers. */
+    const val SYNC = "xfiles:synchronisation"
+    private const val SYNC_EDIT = "xfiles:synchronisation-modifier:"
+
+    /** Nouvelle tâche ([id] null) ou modification. */
+    fun syncEdit(id: Int?) = SYNC_EDIT + (id ?: "")
+
+    /** Gestion des applications installées. */
+    const val APPS = "xfiles:applications"
     private const val DOCUMENT = "xfiles:document:"
     private const val EDITOR = "xfiles:editeur:"
     private const val OCR = "xfiles:ocr:"
     private const val SCANNER = "xfiles:scanner:"
     private const val RENAME = "xfiles:renommage:"
+    private const val TAGS = "xfiles:etiquettes:"
     private const val SERVER = "xfiles:serveur:"
+    private const val SERVER_SEARCH = "xfiles:serveur-recherche:"
     private const val SERVER_EDIT = "xfiles:serveur-modifier:"
 
     /** Dossier [path] (« / » : racine) du serveur [serverId]. */
     fun remote(serverId: String, path: String = "/") = SERVER + serverId + '\u0000' + path
+
+    /** Recherche sous le dossier [path] du serveur [serverId]. */
+    fun remoteSearch(serverId: String, path: String) = SERVER_SEARCH + serverId + '\u0000' + path
 
     /** Ajout (id null) ou modification d'un serveur. */
     fun serverEdit(serverId: String?) = SERVER_EDIT + serverId.orEmpty()
@@ -68,6 +84,9 @@ object Routes {
 
     /** Renommage par lot des éléments posés dans PendingRename (demande numéro [generation]). */
     fun batchRename(generation: Int) = RENAME + generation
+
+    /** Informations des MP3 posés dans PendingTags (demande numéro [generation]). */
+    fun tags(generation: Int) = TAGS + generation
 
     /** Scanner de documents ; le PDF est enregistré dans [directory]. */
     fun scanner(directory: String) = SCANNER + directory
@@ -101,12 +120,17 @@ object Routes {
         data class Zip(val path: String, val inner: String) : Route
         data class CategoryList(val category: Category) : Route
         data object Storage : Route
+        data object Apps : Route
+        data object Web : Route
+        data object Sync : Route
+        data class SyncEdit(val id: Int?) : Route
         data class Cleanup(val kind: CleanupKind) : Route
         data class DocumentView(val path: String, val ocr: Boolean = false) : Route
         data class Editor(val path: String) : Route
         data class Scanner(val directory: String) : Route
         data class BatchRename(val generation: Int) : Route
-        data class Remote(val serverId: String, val path: String) : Route
+        data class Tags(val generation: Int) : Route
+        data class Remote(val serverId: String, val path: String, val search: Boolean = false) : Route
         data class ServerEdit(val serverId: String?, val cloud: Boolean = false) : Route
     }
 
@@ -116,14 +140,20 @@ object Routes {
         route == SHIZUKU -> Route.Shizuku
         route == VAULT_ADD -> Route.VaultAdd
         route == STORAGE -> Route.Storage
+        route == APPS -> Route.Apps
+        route == WEB -> Route.Web
+        route == SYNC -> Route.Sync
+        route.startsWith(SYNC_EDIT) -> Route.SyncEdit(route.removePrefix(SYNC_EDIT).toIntOrNull())
         route.startsWith(CATEGORY) -> runCatching { Route.CategoryList(Category.valueOf(route.removePrefix(CATEGORY))) }.getOrElse { Route.Folder(route) }
         route.startsWith(CLEANUP) -> runCatching { Route.Cleanup(CleanupKind.valueOf(route.removePrefix(CLEANUP))) }.getOrElse { Route.Folder(route) }
         route.startsWith(DOCUMENT) -> Route.DocumentView(route.removePrefix(DOCUMENT))
         route.startsWith(SERVER_EDIT) -> route.removePrefix(SERVER_EDIT).let { id ->
             if (id == NEW_CLOUD) Route.ServerEdit(null, cloud = true) else Route.ServerEdit(id.ifEmpty { null })
         }
+        route.startsWith(SERVER_SEARCH) -> route.removePrefix(SERVER_SEARCH).let { Route.Remote(it.substringBefore('\u0000'), it.substringAfter('\u0000', "/"), search = true) }
         route.startsWith(SERVER) -> route.removePrefix(SERVER).let { Route.Remote(it.substringBefore('\u0000'), it.substringAfter('\u0000', "/")) }
         route.startsWith(RENAME) -> Route.BatchRename(route.removePrefix(RENAME).toIntOrNull() ?: 0)
+        route.startsWith(TAGS) -> Route.Tags(route.removePrefix(TAGS).toIntOrNull() ?: 0)
         route.startsWith(SCANNER) -> Route.Scanner(route.removePrefix(SCANNER))
         route.startsWith(OCR) -> Route.DocumentView(route.removePrefix(OCR), ocr = true)
         route.startsWith(EDITOR) -> Route.Editor(route.removePrefix(EDITOR))
@@ -138,7 +168,8 @@ object Routes {
         is Route.Zip -> r.path
         is Route.DocumentView -> r.path
         is Route.Editor -> r.path
-        is Route.Remote -> r.path
+        // Au retour d'une recherche, rien à montrer dans le dossier : son titre.
+        is Route.Remote -> if (r.search) null else r.path
         else -> null
     }
 }
@@ -187,6 +218,14 @@ fun BrowserStack(
         onActive()
         cameFrom = path
         stack.add(parent)
+    }
+
+    /** Ouvre le dossier distant qui contient l'élément de [route], focus dessus. */
+    fun revealRemote(route: String) {
+        val remote = Routes.parse(route) as? Routes.Route.Remote ?: return
+        onActive()
+        cameFrom = route
+        stack.add(Routes.remote(remote.serverId, io.github.thomaszimmer13.xfiles.data.remote.RemoteClient.parent(remote.path)))
     }
 
     fun goUp() {
@@ -252,6 +291,10 @@ fun BrowserStack(
             Routes.Route.Settings -> SettingsScreen(onBack = ::goUp, onOpen = ::open)
             Routes.Route.Shizuku -> io.github.thomaszimmer13.xfiles.ui.shizuku.ShizukuScreen(onOpen = ::open, onBack = ::goUp)
             Routes.Route.VaultAdd -> io.github.thomaszimmer13.xfiles.ui.vault.VaultCreateScreen(onBack = ::goUp)
+            Routes.Route.Apps -> io.github.thomaszimmer13.xfiles.ui.apps.AppsScreen(onBack = ::goUp)
+            Routes.Route.Web -> io.github.thomaszimmer13.xfiles.ui.web.WebShareScreen(onBack = ::goUp)
+            Routes.Route.Sync -> io.github.thomaszimmer13.xfiles.ui.sync.SyncScreen(cameFrom = cameFrom, onOpen = ::open, onBack = ::goUp)
+            is Routes.Route.SyncEdit -> io.github.thomaszimmer13.xfiles.ui.sync.SyncEditScreen(taskId = route.id, onBack = ::goUp)
             Routes.Route.Storage -> StorageScreen(onOpen = ::open, onBack = ::goUp)
             is Routes.Route.CategoryList -> CategoryScreen(route.category, onOpen = ::open, onReveal = ::reveal, onBack = ::goUp)
             is Routes.Route.Cleanup -> CleanupScreen(route.kind, onReveal = ::reveal, onBack = ::goUp)
@@ -260,11 +303,14 @@ fun BrowserStack(
                 serverId = route.serverId,
                 path = route.path,
                 focusPath = Routes.focusPathOf(cameFrom),
+                search = route.search,
+                onReveal = ::revealRemote,
                 onOpen = ::open,
                 onBack = ::goUp,
             )
             is Routes.Route.ServerEdit -> ServerEditScreen(serverId = route.serverId, cloud = route.cloud, onBack = ::goUp)
             is Routes.Route.BatchRename -> BatchRenameScreen(generation = route.generation, onBack = ::goUp)
+            is Routes.Route.Tags -> io.github.thomaszimmer13.xfiles.ui.tags.TagsScreen(generation = route.generation, onBack = ::goUp)
             is Routes.Route.Scanner -> ScannerScreen(directory = route.directory, onOpen = ::open, onBack = ::goUp)
             is Routes.Route.Editor -> EditorScreen(path = route.path, onBack = ::goUp)
             is Routes.Route.Search -> SearchScreen(scope = route.scope, onOpen = ::open, onReveal = ::reveal, onBack = ::goUp)

@@ -11,8 +11,28 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
+import io.github.thomaszimmer13.xfiles.data.transfer.QueuedOperation
+import io.github.thomaszimmer13.xfiles.ui.components.ItemRow
+import io.github.thomaszimmer13.xfiles.ui.components.RowAction
+import io.github.thomaszimmer13.xfiles.ui.components.positioned
+import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -46,12 +66,35 @@ class TransferViewModel(application: Application) : AndroidViewModel(application
     val announcer = Announcer(viewModelScope)
 
     init {
-        viewModelScope.launch { manager.messages.collect { announcer.announce(it) } }
+        viewModelScope.launch {
+            manager.messages.collect {
+                announcer.announce(it)
+                // Opérations courtes qui s'enchaînent : chaque bilan reste assez longtemps pour que TalkBack le lise.
+                delay(MESSAGE_GAP_MS)
+            }
+        }
     }
 
-    fun cancel() = manager.cancel()
+    val queue = manager.queue
+
+    fun cancel(id: Long) = manager.cancel(id)
+    fun cancelAll() = manager.cancelAll()
+
+    fun remove(operation: QueuedOperation) {
+        if (manager.remove(operation.id)) announcer.announce(getApplication<Application>().getString(R.string.queue_removed, title(operation)))
+    }
+
+    fun moveFirst(operation: QueuedOperation) {
+        if (manager.moveFirst(operation.id)) announcer.announce(getApplication<Application>().getString(R.string.queue_moved_first, title(operation)))
+    }
+
+    private fun title(operation: QueuedOperation) = TransferService.titleOf(getApplication(), operation.progress)
     fun answerConflict(answer: ConflictAnswer) = manager.answerConflict(answer)
     fun answerLarge(extract: Boolean) = manager.answerLarge(extract)
+
+    private companion object {
+        const val MESSAGE_GAP_MS = 1500L
+    }
 }
 
 /**
@@ -67,7 +110,19 @@ fun TransferPanel(viewModel: TransferViewModel = viewModel()) {
     val conflict by viewModel.conflict.collectAsStateWithLifecycle()
     val announcement by viewModel.announcer.message.collectAsStateWithLifecycle()
 
-    progress?.let { ProgressBanner(it, onCancel = viewModel::cancel) }
+    val queue by viewModel.queue.collectAsStateWithLifecycle()
+    var showQueue by remember { mutableStateOf(false) }
+
+    progress?.let { p -> ProgressBanner(p, queue.size, onCancel = { viewModel.cancel(p.id) }, onQueue = { showQueue = true }) }
+    if (showQueue) {
+        QueueDialog(
+            queue = queue,
+            onRemove = viewModel::remove,
+            onFirst = viewModel::moveFirst,
+            onCancelAll = { showQueue = false; viewModel.cancelAll() },
+            onDismiss = { showQueue = false },
+        )
+    }
     StatusMessage(announcement)
     conflict?.let { ConflictDialog(it, onAnswer = viewModel::answerConflict) }
     val large by viewModel.large.collectAsStateWithLifecycle()
@@ -102,7 +157,7 @@ private fun LargeExtractDialog(prompt: io.github.thomaszimmer13.xfiles.data.tran
 }
 
 @Composable
-private fun ProgressBanner(progress: TransferProgress, onCancel: () -> Unit) {
+private fun ProgressBanner(progress: TransferProgress, waiting: Int, onCancel: () -> Unit, onQueue: () -> Unit) {
     val title = TransferService.titleOf(androidx.compose.ui.platform.LocalContext.current, progress)
     val percent = stringResource(R.string.progress_percent, progress.percent)
     // Audit M-07 : TalkBack lit l'avancement par paliers de 10 % ; la barre garde la valeur exacte.
@@ -136,5 +191,75 @@ private fun ProgressBanner(progress: TransferProgress, onCancel: () -> Unit) {
             }
             TextButton(onClick = onCancel) { Text(stringResource(R.string.action_cancel)) }
         }
+        // Hors du bandeau précédent : un arrêt de plus seulement quand d'autres opérations attendent.
+        if (waiting > 0) {
+            TextButton(onClick = onQueue, modifier = Modifier.padding(horizontal = 4.dp)) {
+                Text(pluralStringResource(R.plurals.queue_waiting, waiting, waiting))
+            }
+        }
     }
+}
+
+/**
+ * Opérations en attente : une ligne par opération, avec « Faire passer en premier » et « Retirer de la file ».
+ * Après un retrait, le focus va au voisin, sinon au titre.
+ */
+@Composable
+internal fun QueueDialog(
+    queue: List<QueuedOperation>,
+    onRemove: (QueuedOperation) -> Unit,
+    onFirst: (QueuedOperation) -> Unit,
+    onCancelAll: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val context = LocalContext.current
+    val titleFocus = remember { FocusRequester() }
+    val rowFocus = remember { FocusRequester() }
+    var focusedId by remember { mutableStateOf<Long?>(null) }
+    var moveFocus by remember { mutableIntStateOf(0) }
+    LaunchedEffect(moveFocus) {
+        if (moveFocus == 0) return@LaunchedEffect
+        withFrameNanos { }
+        withFrameNanos { }
+        if (focusedId == null || runCatching { rowFocus.requestFocus() }.isFailure) runCatching { titleFocus.requestFocus() }
+    }
+    val removeLabel = stringResource(R.string.queue_remove)
+    val firstLabel = stringResource(R.string.queue_first)
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(stringResource(R.string.queue_title), modifier = Modifier.focusRequester(titleFocus).focusable().semantics { heading() })
+        },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                if (queue.isEmpty()) Text(stringResource(R.string.queue_empty))
+                queue.forEachIndexed { index, operation ->
+                    key(operation.id) {
+                        val title = TransferService.titleOf(context, operation.progress)
+                        ItemRow(
+                            icon = R.drawable.ic_copy,
+                            title = title,
+                            detail = null,
+                            spoken = positioned(title, index, queue.size),
+                            clickLabel = null,
+                            onClick = null,
+                            actions = buildList {
+                                if (index > 0) add(RowAction(firstLabel) { focusedId = operation.id; onFirst(operation); moveFocus++ })
+                                add(
+                                    RowAction(removeLabel) {
+                                        focusedId = (queue.getOrNull(index + 1) ?: queue.getOrNull(index - 1))?.id
+                                        onRemove(operation)
+                                        moveFocus++
+                                    },
+                                )
+                            },
+                            focusRequester = if (operation.id == focusedId) rowFocus else null,
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_close)) } },
+        dismissButton = { TextButton(onClick = onCancelAll) { Text(stringResource(R.string.queue_cancel_all)) } },
+    )
 }

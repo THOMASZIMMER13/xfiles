@@ -102,6 +102,8 @@ fun ExplorerRootScreen(
         Category.entries.forEach { add("cat:" + it.name) }
         add("header-tools")
         add("storage")
+        add("apps")
+        add("web")
     }
     val listState = rememberLazyListState()
     val rowFocus = remember { FocusRequester() }
@@ -133,6 +135,9 @@ fun ExplorerRootScreen(
                 r.serverId?.let { "srv:$it" } ?: if (r.cloud) "add-cloud" else "add-server"
             }
             target == Routes.STORAGE -> "storage"
+            target == Routes.APPS -> "apps"
+            target == Routes.WEB -> "web"
+            target == Routes.SYNC -> "sync"
             target == downloads -> "cat:downloads"
             else -> Category.entries.firstOrNull { Routes.category(it) == target }?.let { "cat:" + it.name }
                 ?: state.favorites.firstOrNull { it.path == target }?.let { "fav:" + it.path }
@@ -286,6 +291,33 @@ fun ExplorerRootScreen(
                     detail = stringResource(R.string.storage_row_detail),
                     focusRequester = focusFor("storage"),
                     onClick = { onOpen(Routes.STORAGE) },
+                )
+            }
+            item(key = "apps") {
+                SimpleRow(
+                    icon = R.drawable.ic_select_all,
+                    title = stringResource(R.string.apps_title),
+                    detail = stringResource(R.string.apps_row_detail),
+                    focusRequester = focusFor("apps"),
+                    onClick = { onOpen(Routes.APPS) },
+                )
+            }
+            item(key = "sync") {
+                SimpleRow(
+                    icon = R.drawable.ic_copy,
+                    title = stringResource(R.string.sync_title),
+                    detail = stringResource(R.string.sync_row_detail),
+                    focusRequester = focusFor("sync"),
+                    onClick = { onOpen(Routes.SYNC) },
+                )
+            }
+            item(key = "web") {
+                SimpleRow(
+                    icon = R.drawable.ic_server,
+                    title = stringResource(R.string.web_title),
+                    detail = stringResource(R.string.web_row_detail),
+                    focusRequester = focusFor("web"),
+                    onClick = { onOpen(Routes.WEB) },
                 )
             }
         }

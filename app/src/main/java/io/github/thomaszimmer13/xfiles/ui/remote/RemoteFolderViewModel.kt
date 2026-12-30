@@ -1,7 +1,5 @@
 package io.github.thomaszimmer13.xfiles.ui.remote
 
-import io.github.thomaszimmer13.xfiles.data.fs.childrenNoLinksOrThrow
-import io.github.thomaszimmer13.xfiles.data.fs.deleteRecursivelyNoFollow
 import android.app.Application
 import android.os.Environment
 import androidx.lifecycle.AndroidViewModel
@@ -13,25 +11,32 @@ import io.github.thomaszimmer13.xfiles.data.remote.RemoteClient
 import io.github.thomaszimmer13.xfiles.data.remote.RemoteEntry
 import io.github.thomaszimmer13.xfiles.data.remote.RemoteException
 import io.github.thomaszimmer13.xfiles.data.remote.RemoteServer
-import io.github.thomaszimmer13.xfiles.data.transfer.DiskLimits
+import io.github.thomaszimmer13.xfiles.data.prefs.FolderSort
+import io.github.thomaszimmer13.xfiles.data.prefs.PreferencesRepository
+import io.github.thomaszimmer13.xfiles.data.prefs.RemoteFavorite
+import io.github.thomaszimmer13.xfiles.data.remote.Protocol
+import io.github.thomaszimmer13.xfiles.data.source.FileItem
+import io.github.thomaszimmer13.xfiles.data.vault.Vaults
 import io.github.thomaszimmer13.xfiles.domain.FileSorter
-import io.github.thomaszimmer13.xfiles.domain.NameValidator
+import io.github.thomaszimmer13.xfiles.domain.NameMatcher
+import io.github.thomaszimmer13.xfiles.domain.SortOptions
+import io.github.thomaszimmer13.xfiles.ui.explorer.label
+import io.github.thomaszimmer13.xfiles.ui.explorer.orderLabel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import io.github.thomaszimmer13.xfiles.ui.components.Announcer
 import io.github.thomaszimmer13.xfiles.ui.explorer.FocusRequest
 import io.github.thomaszimmer13.xfiles.ui.explorer.neighborFocus
+import io.github.thomaszimmer13.xfiles.data.transfer.ClipItem
+import io.github.thomaszimmer13.xfiles.data.transfer.TransferMode
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
-import java.text.Collator
-import java.util.Locale
 
 data class RemoteFolderUiState(
     val server: RemoteServer? = null,
@@ -59,6 +64,27 @@ data class RemoteFolderUiState(
     val sharingMany: List<File>? = null,
     /** Fichier téléchargé dans le cache, à partager. */
     val sharing: File? = null,
+    /** Tri de ce dossier. */
+    val folderSort: FolderSort = FolderSort(SortOptions(), own = false, general = SortOptions()),
+    /** Ce dossier est dans les Favoris. */
+    val isFavorite: Boolean = false,
+    /** Écran de recherche : [entries] contient les résultats ; null dans un dossier. */
+    val search: RemoteSearch? = null,
+) {
+    /** Un coffre ne laisse aucun nom de dossier dans les réglages : ni favori, ni tri à lui. */
+    val canRemember: Boolean get() = server != null && server.protocol != Protocol.VAULT
+}
+
+/** Recherche dans un dossier distant et ses sous-dossiers. */
+data class RemoteSearch(
+    val query: String = "",
+    val running: Boolean = false,
+    /** Une recherche est arrivée au bout, ou a été arrêtée. */
+    val finished: Boolean = false,
+    val folders: Int = 0,
+    val truncated: Boolean = false,
+    /** Sous-dossiers que le serveur a refusé de montrer. */
+    val unreadable: Int = 0,
 )
 
 class RemoteFolderViewModel(application: Application) : AndroidViewModel(application) {
@@ -70,9 +96,6 @@ class RemoteFolderViewModel(application: Application) : AndroidViewModel(applica
     val announcer = Announcer(viewModelScope)
     private val transfers = container.transfers
 
-    /** Vrai pendant un transfert lancé d'ici (interrompu si le coffre se referme). */
-    @Volatile private var ownTransfer = false
-    private val collator = Collator.getInstance(Locale.FRENCH).apply { strength = Collator.SECONDARY }
 
     private fun text(id: Int, vararg args: Any) = getApplication<Application>().getString(id, *args)
 
@@ -84,7 +107,7 @@ class RemoteFolderViewModel(application: Application) : AndroidViewModel(applica
         viewModelScope.launch {
             container.vaultKeys.open.collect { open ->
                 val server = _state.value.server ?: return@collect
-                if (server.protocol == io.github.thomaszimmer13.xfiles.data.remote.Protocol.VAULT && server.id !in open && !_state.value.locked && !_state.value.unlocking) {
+                if (server.protocol == Protocol.VAULT && server.id !in open && !_state.value.locked && !_state.value.unlocking) {
                     stopOwnTransfer()
                     _state.update { it.copy(locked = true, entries = emptyList(), loading = false, error = null) }
                 }
@@ -92,8 +115,10 @@ class RemoteFolderViewModel(application: Application) : AndroidViewModel(applica
         }
     }
 
-    fun load(serverId: String, path: String) {
+    /** @param search écran de recherche sous [path] : rien n'est demandé au serveur avant [startSearch]. */
+    fun load(serverId: String, path: String, search: Boolean = false) {
         viewModelScope.launch {
+            if (search) _state.update { it.copy(search = RemoteSearch()) }
             if (store.servers.value.isEmpty()) store.load()
             val server = store.get(serverId)
             if (server == null) {
@@ -101,12 +126,147 @@ class RemoteFolderViewModel(application: Application) : AndroidViewModel(applica
                 return@launch
             }
             _state.update { it.copy(server = server, path = path) }
-            if (server.protocol == io.github.thomaszimmer13.xfiles.data.remote.Protocol.VAULT && !vaults.isOpen(server.id)) {
+            viewModelScope.launch { followPreferences(server.id, path) }
+            if (server.protocol == Protocol.VAULT && !vaults.isOpen(server.id)) {
                 _state.update { it.copy(locked = true, loading = false) }
                 return@launch
             }
             refresh()
         }
+    }
+
+    /** Tri et favori de ce dossier, suivis tant que l'écran existe. */
+    private suspend fun followPreferences(serverId: String, path: String) = kotlinx.coroutines.coroutineScope {
+        launch {
+            container.preferences.remoteFavorites.collect { list ->
+                _state.update { it.copy(isFavorite = RemoteFavorite(serverId, path) in list) }
+            }
+        }
+        launch {
+            container.preferences.sortFor(sortKey(_state.value)).collect { sort ->
+                val previous = _state.value.folderSort
+                _state.update { it.copy(folderSort = sort, entries = if (sort.options == previous.options || it.search != null) it.entries else sortEntries(it.entries, sort.options)) }
+                if (previous.options.showHidden != sort.options.showHidden) refreshQuietly()
+            }
+        }
+    }
+
+    /** Un coffre suit toujours le tri général : cette clé n'existe jamais dans les réglages. */
+    private fun sortKey(s: RemoteFolderUiState): String =
+        if (s.canRemember) PreferencesRepository.remoteFolder(s.server!!.id, s.path) else ""
+
+    private fun sortEntries(entries: List<RemoteEntry>, options: SortOptions): List<RemoteEntry> {
+        val byPath = entries.associateBy { it.path }
+        return FileSorter.sort(entries.map { it.asItem() }, options).mapNotNull { byPath[it.path] }
+    }
+
+    fun applySort(options: SortOptions, onlyHere: Boolean) {
+        viewModelScope.launch {
+            container.preferences.setSortFor(sortKey(_state.value), options, onlyHere && _state.value.canRemember)
+            announcer.announce(
+                listOfNotNull(
+                    text(R.string.sort_applied, text(options.key.label()).lowercase(), text(orderLabel(options)).replaceFirstChar { it.lowercase() }),
+                    if (onlyHere) text(R.string.sort_applied_here) else null,
+                ).joinToString(" "),
+            )
+        }
+    }
+
+    /** Ajoute ou retire des Favoris le dossier [path] (celui affiché, ou une ligne). */
+    fun toggleFavorite(path: String) {
+        val s = _state.value
+        val server = s.server ?: return
+        if (!s.canRemember) return
+        viewModelScope.launch {
+            val added = container.preferences.toggleRemoteFavorite(RemoteFavorite(server.id, path))
+            val name = if (path == "/") server.name else RemoteClient.nameOf(path)
+            announcer.announce(text(if (added) R.string.favorite_added else R.string.favorite_removed, name))
+        }
+    }
+
+    // --- Recherche ---
+
+    private var searchJob: kotlinx.coroutines.Job? = null
+
+    fun setQuery(query: String) = _state.update { it.copy(search = it.search?.copy(query = query)) }
+
+    /**
+     * Cherche dans ce dossier et ses sous-dossiers, un dossier à la fois : la connexion reste disponible entre deux,
+     * et on peut arrêter à tout moment. Les résultats apparaissent au fur et à mesure ; seul le bilan est annoncé.
+     */
+    fun startSearch() {
+        val server = _state.value.server ?: return
+        val query = _state.value.search?.query.orEmpty()
+        val matcher = NameMatcher(query)
+        if (matcher.isEmpty) return
+        searchJob?.cancel()
+        _state.update { it.copy(entries = emptyList(), error = null, selecting = false, selected = emptySet(), search = RemoteSearch(query, running = true)) }
+        searchJob = viewModelScope.launch {
+            val showHidden = container.preferences.sortOptions.first().showHidden
+            val folders = ArrayDeque(listOf(_state.value.path))
+            var visited = 0
+            var unreadable = 0
+            var truncated = false
+            try {
+                while (folders.isNotEmpty() && !truncated) {
+                    val folder = folders.removeFirst()
+                    val children = try {
+                        sessions.use(server) { it.list(folder) }
+                    } catch (e: RemoteException) {
+                        // Un sous-dossier interdit n'arrête pas la recherche ; un serveur perdu, si.
+                        if (visited == 0 || e.reason !in setOf(RemoteException.Reason.DENIED, RemoteException.Reason.NOT_FOUND)) throw e
+                        unreadable++
+                        emptyList()
+                    }.filter { (showHidden || !it.name.startsWith(".")) && it.name != Vaults.WITNESS_NAME }
+                    visited++
+                    folders += children.filter { it.isDirectory }.map { it.path }
+                    val found = children.filter { matcher.matches(it.name) }
+                    _state.update { s ->
+                        val all = s.entries + found
+                        truncated = all.size > MAX_RESULTS
+                        s.copy(entries = all.take(MAX_RESULTS), search = s.search?.copy(folders = visited, truncated = truncated, unreadable = unreadable))
+                    }
+                }
+                finishSearch()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                val message = errorText(e)
+                _state.update { it.copy(error = message, search = it.search?.copy(running = false, finished = true)) }
+                announcer.announce(message)
+            }
+        }
+    }
+
+    /** Arrête la recherche ; les résultats déjà trouvés restent. [quiet] : on a quitté l'écran, rien à annoncer. */
+    fun stopSearch(quiet: Boolean = false) {
+        if (_state.value.search?.running != true) return
+        searchJob?.cancel()
+        finishSearch(quiet)
+    }
+
+    private fun finishSearch(quiet: Boolean = false) {
+        _state.update { it.copy(search = it.search?.copy(running = false, finished = true)) }
+        if (quiet) return
+        val s = _state.value
+        val res = getApplication<Application>().resources
+        announcer.announce(
+            listOfNotNull(
+                when {
+                    s.search?.truncated == true -> text(R.string.search_truncated, MAX_RESULTS)
+                    s.entries.isEmpty() -> text(R.string.search_none)
+                    else -> res.getQuantityString(R.plurals.search_count, s.entries.size, s.entries.size)
+                },
+                s.search?.unreadable?.takeIf { it > 0 }?.let { res.getQuantityString(R.plurals.remote_search_unreadable, it, it) },
+            ).joinToString(" "),
+        )
+    }
+
+    /** Après un changement : le dossier est relu ; des résultats de recherche sont seulement corrigés par [patch]. */
+    private suspend fun afterChange(patch: (List<RemoteEntry>) -> List<RemoteEntry>): Boolean {
+        if (_state.value.search == null) return reload()
+        _state.update { it.copy(entries = patch(it.entries)) }
+        return true
     }
 
     /** Ouvre le coffre ; [rememberBio] : proposer ensuite l'empreinte pour la prochaine fois. */
@@ -189,13 +349,17 @@ class RemoteFolderViewModel(application: Application) : AndroidViewModel(applica
     }
 
     fun refresh() {
+        if (_state.value.search != null) {
+            _state.update { it.copy(loading = false) }
+            return startSearch()
+        }
         viewModelScope.launch { reload() }
     }
 
     /** Retour sur un dossier déjà affiché : relu en silence, sans perdre le focus ni annoncer une panne. */
     fun refreshQuietly() {
         val s = _state.value
-        if (s.locked || s.loading || s.server == null) return
+        if (s.locked || s.loading || s.server == null || s.search != null) return
         viewModelScope.launch { reload(quiet = true) }
     }
 
@@ -207,13 +371,11 @@ class RemoteFolderViewModel(application: Application) : AndroidViewModel(applica
         return run {
             try {
                 // Même réglage « fichiers cachés » que dans l'Explorer ; le témoin d'un coffre reste caché.
-                val showHidden = container.preferences.sortOptions.first().showHidden
+                val sort = container.preferences.sortFor(sortKey(_state.value)).first()
                 val entries = sessions.use(server) { it.list(path) }
-                    .filter { (showHidden || !it.name.startsWith(".")) && it.name != io.github.thomaszimmer13.xfiles.data.vault.Vaults.WITNESS_NAME }
-                    .map { it to collator.getCollationKey(FileSorter.naturalKey(it.name)) }
-                    .sortedWith(compareBy<Pair<RemoteEntry, java.text.CollationKey>> { !it.first.isDirectory }.thenBy { it.second })
-                    .map { it.first }
-                _state.update { it.copy(loading = false, entries = entries) }
+                    .filter { (sort.options.showHidden || !it.name.startsWith(".")) && it.name != Vaults.WITNESS_NAME }
+                val sorted = withContext(Dispatchers.Default) { sortEntries(entries, sort.options) }
+                _state.update { it.copy(loading = false, entries = sorted, folderSort = sort) }
                 true
             } catch (e: HostKeyException) {
                 _state.update { it.copy(loading = false, hostKey = e) }
@@ -307,7 +469,7 @@ class RemoteFolderViewModel(application: Application) : AndroidViewModel(applica
             watched(target)
             return
         }
-        transfer(text(R.string.remote_opening, entry.name)) { onProgress ->
+        transfer(text(R.string.remote_opening, entry.name), listOf(use, server.id, entry.path)) { onProgress ->
             sessions.use(server) { c -> fetchToCache(c, entry, target, onProgress) }
             watched(target)
             null
@@ -364,9 +526,9 @@ class RemoteFolderViewModel(application: Application) : AndroidViewModel(applica
         _state.update { it.copy(selecting = false, selected = emptySet()) }
         val downloads = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
         val res = getApplication<Application>().resources
-        transfer(res.getQuantityString(R.plurals.remote_downloading_many, targets.size, targets.size)) { onProgress ->
+        transfer(res.getQuantityString(R.plurals.remote_downloading_many, targets.size, targets.size), listOf("telecharger", server.id, targets.map { it.path })) { onProgress ->
             // Un élément à la fois : une coupure ne fait reprendre que celui en cours, sans doublon des autres.
-            for (entry in targets) downloadTo(server, entry, downloads, onProgress)
+            for (entry in targets) container.copier.download(server, entry, downloads, onProgress)
             res.getQuantityString(R.plurals.remote_downloaded_many, targets.size, targets.size)
         }
     }
@@ -379,7 +541,7 @@ class RemoteFolderViewModel(application: Application) : AndroidViewModel(applica
         if (targets.any { it.isDirectory }) return announcer.announce(text(R.string.selection_share_folders))
         val files = targets.map { cacheFile(server, it) ?: return announcer.announce(text(R.string.remote_error_protocol)) }
         val res = getApplication<Application>().resources
-        transfer(res.getQuantityString(R.plurals.remote_preparing_many, targets.size, targets.size)) { onProgress ->
+        transfer(res.getQuantityString(R.plurals.remote_preparing_many, targets.size, targets.size), listOf("partager", server.id, targets.map { it.path })) { onProgress ->
             targets.zip(files).forEach { (entry, file) ->
                 if (!upToDate(file, entry) && !container.edited.isChanged(file)) sessions.use(server) { c -> fetchToCache(c, entry, file, onProgress) }
             }
@@ -406,7 +568,7 @@ class RemoteFolderViewModel(application: Application) : AndroidViewModel(applica
                     // Compté dans le bilan ; on continue avec les autres.
                 }
             }
-            reload()
+            afterChange { list -> list.filterNot { e -> done.any { e.path == it || e.path.startsWith("$it/") } } }
             _state.update {
                 it.copy(selecting = false, selected = emptySet(), focusRequest = io.github.thomaszimmer13.xfiles.ui.explorer.focusAfterRemoval(before, done))
             }
@@ -429,140 +591,36 @@ class RemoteFolderViewModel(application: Application) : AndroidViewModel(applica
     fun download(entry: RemoteEntry) {
         val server = _state.value.server ?: return
         val downloads = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
-        transfer(text(R.string.remote_downloading, entry.name)) { onProgress ->
-            text(R.string.remote_downloaded, downloadTo(server, entry, downloads, onProgress).name)
+        transfer(text(R.string.remote_downloading, entry.name), listOf("telecharger", server.id, listOf(entry.path))) { onProgress ->
+            text(R.string.remote_downloaded, File(container.copier.download(server, entry, downloads, onProgress).path).name)
         }
     }
 
-    /** Télécharge [entry] dans [downloads] sous un nom libre ; annulé ou en échec, rien d'incomplet n'y reste. */
-    private suspend fun downloadTo(server: RemoteServer, entry: RemoteEntry, downloads: File, onProgress: (Long, Long) -> Unit): File {
-        val dest = unique(File(downloads, entry.name))
-        if (!RemoteClient.inside(downloads, dest) || dest == downloads) throw RemoteException(RemoteException.Reason.PROTOCOL, entry.name)
-        var complete = false
-        try {
-            sessions.use(server) { c -> fetch(c, entry, dest, onProgress) }
-            complete = true
-        } finally {
-            if (!complete) deleteRecursivelyNoFollow(dest, downloads)
-        }
-        return dest
-    }
-
-    private fun fetch(c: RemoteClient, entry: RemoteEntry, dest: File, onProgress: (Long, Long) -> Unit) {
-        if (entry.isDirectory) {
-            dest.mkdirs()
-            for (child in c.list(entry.path)) {
-                val next = File(dest, child.name)
-                if (!RemoteClient.inside(dest, next) || next == dest) throw RemoteException(RemoteException.Reason.PROTOCOL, child.name)
-                fetch(c, child, next, onProgress)
-            }
-        } else {
-            container.transfer.writeSafely(dest) { tmp ->
-                c.downloadFile(entry.path, tmp) { done, total -> onProgress(done, if (total > 0) total else entry.size) }
-            }
-        }
-    }
-
-    /** Envoie ici les éléments du presse-papiers d'XFiles (fichiers et dossiers locaux). */
-    fun uploadClipboard() {
+    /** Colle ici le presse-papiers d'XFiles : éléments du téléphone, d'un autre serveur ou de celui-ci. */
+    fun paste() {
         val server = _state.value.server ?: return
-        val clip = container.clipboard.content.value
-        val items = clip?.items.orEmpty()
-        val moving = clip?.mode == io.github.thomaszimmer13.xfiles.data.transfer.TransferMode.MOVE
-        if (items.isEmpty()) {
-            announcer.announce(text(R.string.remote_clipboard_empty))
-            return
-        }
+        val clip = container.clipboard.content.value ?: return announcer.announce(text(R.string.remote_clipboard_empty))
         val path = _state.value.path
-        val label = if (items.size == 1) text(R.string.remote_uploading, items.first().name)
-        else getApplication<Application>().resources.getQuantityString(R.plurals.remote_uploading_many, items.size, items.size)
-        transfer(label) { onProgress ->
-            val existing = sessions.use(server) { it.list(path) }.map { it.name }.toMutableList()
-            var kept = 0
-            for ((index, item) in items.withIndex()) {
-                val source = File(item.path)
-                val name = NameValidator.uniqueName(item.name, existing, keepExtension = !item.isDirectory)
-                existing += name
-                val target = RemoteClient.child(path, name)
-                // Un élément par connexion : une coupure ne fait reprendre que lui (audit A-12).
-                var attempt = 0
-                var started = false
-                try {
-                    val verified = sessions.use(server) { c ->
-                        val retry = attempt++ > 0
-                        send(c, source, target, onProgress, retry) { started = true }
-                        !moving || sameContent(c, source, target)
-                    }
-                    // Déplacer : l'original n'est supprimé qu'une fois envoyé et vérifié (coffre : il ne reste
-                    // que la copie chiffrée).
-                    if (moving && (!verified || !deleteRecursivelyNoFollow(source))) kept++
-                } catch (e: Exception) {
-                    if (started) removePartial(server, target, item.isDirectory)
-                    // Ce qui n'est pas parti reste dans le presse-papiers, pour réessayer.
-                    if (container.clipboard.content.value == clip) container.clipboard.set(items.drop(index), clip!!.mode)
-                    refresh()
-                    throw e
-                }
-            }
-            if (container.clipboard.content.value == clip) container.clipboard.clear()
-            refresh()
-            val res = getApplication<Application>().resources
-            listOfNotNull(
-                if (items.size == 1) text(R.string.remote_uploaded, items.first().name)
-                else res.getQuantityString(R.plurals.remote_uploaded_many, items.size, items.size),
-                if (kept > 0) res.getQuantityString(R.plurals.remote_move_kept, kept, kept) else null,
-            ).joinToString(" ")
-        }
+        val folder = if (path == "/") server.name else RemoteClient.nameOf(path)
+        if (!RemotePaste(getApplication(), container).toServer(clip, server, path, folder, done = ::refreshQuietly)) announcer.announce(text(R.string.transfer_busy))
     }
 
-    /**
-     * Envoie [file] ; un dossier illisible est une erreur, jamais un dossier vide.
-     * @param retry reprise après une coupure : un dossier déjà créé est accepté.
-     * @param onStart appelé dès que quelque chose existe sur le serveur sous ce nom.
-     */
-    private fun send(c: RemoteClient, file: File, remotePath: String, onProgress: (Long, Long) -> Unit, retry: Boolean, onStart: () -> Unit) {
-        if (file.isDirectory) {
-            val children = file.childrenNoLinksOrThrow()
-            try {
-                c.mkdir(remotePath)
-            } catch (e: RemoteException) {
-                if (!retry || e.reason == RemoteException.Reason.UNREACHABLE || runCatching { c.list(remotePath) }.isFailure) throw e
-            }
-            onStart()
-            children.forEach { send(c, it, RemoteClient.child(remotePath, it.name), onProgress, retry, onStart) }
-        } else {
-            onStart()
-            c.uploadFile(file, remotePath) { done, total -> onProgress(done, total) }
-        }
+    fun clearClipboard() {
+        container.clipboard.clear()
+        announcer.announce(text(R.string.clipboard_cleared))
     }
 
-    /** Vrai si le serveur a bien [file] (contenu compris) sous [remotePath], avec les mêmes tailles. */
-    private fun sameContent(c: RemoteClient, file: File, remotePath: String): Boolean {
-        fun check(local: File, entry: RemoteEntry?): Boolean = when {
-            entry == null || entry.isDirectory != local.isDirectory -> false
-            // Taille inconnue du serveur : on ne peut pas faire mieux que sa réponse à l'envoi.
-            !local.isDirectory -> entry.size < 0 || entry.size == local.length()
-            else -> {
-                val remote = c.list(entry.path).associateBy { it.name }
-                local.childrenNoLinksOrThrow().all { check(it, remote[it.name]) }
-            }
-        }
-        return check(file, c.list(RemoteClient.parent(remotePath)).firstOrNull { it.path == remotePath })
+    /** Met [entries] dans le presse-papiers, pour les coller dans un dossier du téléphone ou d'un serveur. */
+    fun putInClipboard(entries: List<RemoteEntry>, mode: TransferMode) {
+        val server = _state.value.server ?: return
+        if (entries.isEmpty()) return
+        container.clipboard.set(entries.map { ClipItem(it.path, it.name, it.isDirectory) }, mode, server.id)
+        _state.update { it.copy(selecting = false, selected = emptySet()) }
+        val plural = if (mode == TransferMode.COPY) R.plurals.clipboard_copy_ready else R.plurals.clipboard_move_ready
+        announcer.announce(getApplication<Application>().resources.getQuantityString(plural, entries.size, entries.size, entries.first().name))
     }
 
-    /** Envoi interrompu : le fichier ou dossier incomplet est retiré du serveur, si celui-ci répond encore. */
-    private suspend fun removePartial(server: RemoteServer, path: String, isDirectory: Boolean) = withContext(NonCancellable) {
-        withTimeoutOrNull(20_000) {
-            try {
-                sessions.use(server) { it.delete(path, isDirectory) }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                // Serveur injoignable, ou rien n'avait été créé.
-            }
-        }
-        Unit
-    }
+    fun putSelectionInClipboard(mode: TransferMode) = putInClipboard(selectedEntries(), mode)
 
     fun mkdir(name: String) {
         val created = RemoteClient.child(_state.value.path, name)
@@ -571,23 +629,40 @@ class RemoteFolderViewModel(application: Application) : AndroidViewModel(applica
 
     fun rename(entry: RemoteEntry, newName: String) {
         val renamed = RemoteClient.child(RemoteClient.parent(entry.path), newName)
-        simple(text(R.string.renamed, newName), FocusRequest.Item(renamed)) { c -> c.rename(entry.path, renamed) }
+        simple(
+            text(R.string.renamed, newName),
+            FocusRequest.Item(renamed),
+            patch = { list -> list.map { if (it.path == entry.path) it.copy(name = newName, path = renamed) else it.copy(path = if (it.path.startsWith(entry.path + "/")) renamed + it.path.removePrefix(entry.path) else it.path) } },
+            then = { server -> if (entry.isDirectory) container.preferences.onRemotePathRenamed(server.id, entry.path, renamed) },
+        ) { c -> c.rename(entry.path, renamed) }
     }
 
     /** Après la suppression, le focus va au voisin (suivant, sinon précédent, sinon titre). */
     fun delete(entry: RemoteEntry) =
-        simple(text(R.string.remote_deleted, entry.name), neighborFocus(_state.value.entries, entry.path) { it.path }) { c -> c.delete(entry.path, entry.isDirectory) }
+        simple(
+            text(R.string.remote_deleted, entry.name),
+            neighborFocus(_state.value.entries, entry.path) { it.path },
+            patch = { list -> list.filterNot { it.path == entry.path || it.path.startsWith(entry.path + "/") } },
+        ) { c -> c.delete(entry.path, entry.isDirectory) }
 
     fun names(): List<String> = _state.value.entries.map { it.name }
 
-    private fun simple(done: String, focus: FocusRequest? = null, block: (RemoteClient) -> Unit) {
+    private fun simple(
+        done: String,
+        focus: FocusRequest? = null,
+        /** Même changement sur des résultats de recherche. */
+        patch: (List<RemoteEntry>) -> List<RemoteEntry> = { it },
+        then: suspend (RemoteServer) -> Unit = {},
+        block: (RemoteClient) -> Unit,
+    ) {
         val server = _state.value.server ?: return
         viewModelScope.launch {
             try {
                 sessions.use(server, block)
+                then(server)
                 container.feedback.success()
                 announcer.announce(done)
-                if (reload() && focus != null) {
+                if (afterChange(patch) && focus != null) {
                     // L'élément visé doit exister dans la nouvelle liste ; sinon, le titre.
                     val target = (focus as? FocusRequest.Item)?.takeIf { f -> _state.value.entries.any { it.path == f.path } }
                     _state.update { it.copy(focusRequest = target ?: FocusRequest.Title) }
@@ -605,39 +680,23 @@ class RemoteFolderViewModel(application: Application) : AndroidViewModel(applica
      * Transfert long, annulable, avec avancement ; [block] renvoie le message de fin (ou null). Il passe par le
      * gestionnaire commun : il continue si l'on quitte ce dossier ou l'app (audit A-11).
      */
-    private fun transfer(label: String, block: suspend ((Long, Long) -> Unit) -> String?) {
-        val started = transfers.launchRemote(label, ::errorText) { report ->
-            ownTransfer = true
-            try {
-                block(report)
-            } finally {
-                ownTransfer = false
-            }
-        }
-        if (!started) announcer.announce(text(R.string.remote_busy))
+    private fun transfer(label: String, key: Any, block: suspend ((Long, Long) -> Unit) -> String?) {
+        val started = transfers.launchRemote(label, ::errorText, owners = setOfNotNull(_state.value.server?.id), key = key, block = block)
+        if (!started) announcer.announce(text(R.string.transfer_busy))
     }
 
     private fun stopOwnTransfer() {
-        if (ownTransfer) transfers.cancel()
+        _state.value.server?.let { transfers.cancelOwned(it.id) }
     }
 
-    private fun unique(file: File): File {
-        if (!file.exists()) return file
-        val name = NameValidator.uniqueName(file.name, file.parentFile?.list()?.toList().orEmpty(), keepExtension = true)
-        return File(file.parentFile, name)
+    private companion object {
+        const val MAX_RESULTS = 500
     }
 
-    fun errorText(e: Throwable): String {
-        val cloud = _state.value.server?.protocol?.cloud == true
-        // Comptes perdus parce que leur configuration était abîmée : on le dit plutôt qu'« accès refusé ».
-        if (cloud && container.rclone.configWasReset && e is RemoteException && e.reason == RemoteException.Reason.AUTH) {
-            return text(R.string.cloud_config_reset)
-        }
-        // Téléphone plein : dit clairement, et non « erreur du serveur ».
-        if (DiskLimits.reasonOf(e) == io.github.thomaszimmer13.xfiles.data.source.FileOperationException.Reason.NO_SPACE) return text(R.string.remote_error_no_space)
-        return remoteErrorText(getApplication(), e, cloud)
-    }
+    fun errorText(e: Throwable): String = transferErrorText(getApplication(), container, e, _state.value.server?.protocol?.cloud == true)
 }
+
+internal fun RemoteEntry.asItem() = FileItem(path, name, isDirectory, size, lastModified, null)
 
 /** Message d'erreur annoncé pour une opération distante. */
 fun remoteErrorText(app: Application, e: Throwable, cloud: Boolean = false): String = when (e) {

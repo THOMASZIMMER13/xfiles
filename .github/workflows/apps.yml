@@ -1,8 +1,10 @@
-name: Mes autres applications
+name: Essais sur émulateur
 
-# Installation réelle, sur un émulateur, des applications proposées dans Réglages, À propos : après chaque
-# construction réussie de main, ou à la demande avec la dernière version publiée. Séparé de « Build APK » : ces
-# fichiers viennent d'autres dépôts, une panne là-bas ne doit pas empêcher de construire XFiles.
+# Après chaque construction réussie de main, ou à la demande avec la dernière version publiée :
+# - apps_test.py : installation réelle des applications proposées dans Réglages, À propos ;
+# - features_test.py : fichier ouvert depuis une autre app, applications, accès depuis un ordinateur, sauvegarde planifiée.
+# Séparé de « Build APK » : ces applications viennent d'autres dépôts, une panne là-bas ne doit pas empêcher de
+# construire XFiles.
 
 on:
   workflow_run:
@@ -21,6 +23,10 @@ jobs:
     if: github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        script: [apps_test, features_test]
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
@@ -56,4 +62,4 @@ jobs:
           ram-size: 4096M
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           disable-animations: true
-          script: python3 tools/ci/apps_test.py xfiles.apk
+          script: python3 tools/ci/${{ matrix.script }}.py xfiles.apk

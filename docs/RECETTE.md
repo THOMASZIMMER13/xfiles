@@ -136,7 +136,40 @@ Notation : **D** = toucher deux fois, **G/D** = balayer à gauche/à droite,
 - [ ] Désinstaller Lisio, revenir dans XFiles : « Non installée ».
 - [ ] Rien sur ces applications ailleurs dans XFiles.
 
-## 13. Bilan
+## 13. Nouveautés non publiées
+
+Ouvrir avec XFiles
+- [ ] Depuis Messages ou Gmail, ouvrir un PDF, un MP3, un ZIP : XFiles est proposé, l'ouvre, et Retour ramène à l'autre app.
+- [ ] « Enregistrer une copie » : le fichier est dans Téléchargements.
+- [ ] Réglages, Comportement, interrupteur coupé : XFiles n'est plus proposé.
+
+Serveurs
+- [ ] Dossier d'un serveur : trier, chercher, ajouter aux favoris ; le favori s'ouvre depuis Favoris.
+- [ ] Copier un dossier d'un serveur, le coller dans un autre serveur ou compte ; le bilan est lu une fois.
+
+File d'attente et tri
+- [ ] Pendant une grosse copie, en demander une autre : « … en attente ». Le bouton des opérations en attente ouvre la liste ; la passer en premier, la retirer.
+- [ ] Tri « Seulement pour ce dossier » : gardé en revenant, les autres dossiers ne changent pas.
+
+Recherche et MP3
+- [ ] Recherche avec filtre « Documents, 7 derniers jours », puis un mot contenu dans un PDF : l'extrait est lu.
+- [ ] Deux MP3 cochés, « Modifier les informations du MP3 » : changer l'album, enregistrer ; les autres champs n'ont pas bougé, le son non plus.
+
+Gestion des applications
+- [ ] Outils, « Gestion des applications » : une application, un arrêt. Désinstaller : le focus va à la voisine.
+
+Accès depuis un ordinateur
+- [ ] Démarrer : l'adresse et le code sont annoncés, puis relisibles. Sur le PC, avec NVDA : code, liste, envoi, renommage, corbeille.
+- [ ] Écran du téléphone éteint pendant un gros envoi : il va au bout. « Arrêter » coupe la page.
+
+Sauvegarde et synchronisation
+- [ ] Nouvelle tâche vers le NAS, sur un dossier de trois fichiers sans importance ; « Lancer maintenant » : « 3 fichiers envoyés ».
+- [ ] Relancer : « déjà à jour ».
+- [ ] Deux sens : modifier le même fichier des deux côtés, lancer ; les deux versions sont là, des deux côtés.
+- [ ] Tâche planifiée toutes les 6 heures : le lendemain, « dernier passage » a une heure récente, sans aucune annonce entre-temps.
+- [ ] Mot de passe du serveur faux : une seule notification.
+
+## 14. Bilan
 
 | Appareil | Android | APK | Date | Résultat | Remarques |
 |----------|---------|-----|------|----------|-----------|

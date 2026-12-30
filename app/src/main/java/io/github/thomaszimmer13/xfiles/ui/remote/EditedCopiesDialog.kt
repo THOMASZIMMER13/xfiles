@@ -69,7 +69,7 @@ class EditedCopiesViewModel(application: Application) : AndroidViewModel(applica
             val name = container.remote.use(server) { c -> container.edited.save(c, copy, container::besideName) { done, total -> report(done, total) } }
             if (name == copy.name) app.getString(R.string.edited_saved, name, server.name) else app.getString(R.string.edited_saved_beside, name)
         }
-        if (!started) container.transfers.say(app.getString(R.string.remote_busy))
+        if (!started) container.transfers.say(app.getString(R.string.transfer_busy))
         later(file)
     }
 

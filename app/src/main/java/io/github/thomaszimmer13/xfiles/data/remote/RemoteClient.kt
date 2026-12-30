@@ -113,13 +113,32 @@ interface RemoteClient : Closeable {
         }
     }
 
+    /** Vrai si un envoi interrompu ne laisse jamais de fichier tronqué (comptes en ligne). */
+    val atomicUploads: Boolean get() = false
+
+    /**
+     * Envoie [source] sous le nom [path] (libre), qui n'apparaît qu'une fois l'envoi fini : même un arrêt brutal n'y
+     * laisse rien de tronqué. La taille reçue est à vérifier par l'appelant.
+     */
+    fun uploadWhole(source: File, path: String, progress: TransferProgress? = null) {
+        if (atomicUploads) return uploadFile(source, path, progress)
+        val fresh = child(parent(path), unfinishedName())
+        try {
+            uploadFile(source, fresh, progress)
+            rename(fresh, path)
+        } catch (e: Exception) {
+            uninterrupted { delete(fresh, false) }
+            throw e
+        }
+    }
+
     /**
      * Remplace le fichier [path] par [source] sans jamais laisser l'ancien ni le nouveau à moitié écrit : envoi sous
      * un nom provisoire, vérification de la taille, puis échange des noms. En cas d'échec, l'ancien reste.
      */
     fun replaceFile(source: File, path: String, progress: TransferProgress? = null) {
         val id = java.util.UUID.randomUUID().toString().take(8)
-        val fresh = child(parent(path), ".xfiles-$id-nouveau")
+        val fresh = child(parent(path), unfinishedName(id))
         val old = child(parent(path), ".xfiles-$id-ancien")
         createFile(source, fresh, progress)
         try {
@@ -166,6 +185,11 @@ interface RemoteClient : Closeable {
             }
             Protocol.SHIZUKU -> io.github.thomaszimmer13.xfiles.data.shizuku.ShizukuRemote(requireNotNull(shizuku))
         }
+
+        private fun unfinishedName(id: String = java.util.UUID.randomUUID().toString().take(8)) = ".xfiles-$id-nouveau"
+
+        /** Nom provisoire d'un envoi en cours. */
+        fun isUnfinished(name: String) = Regex("""\.xfiles-[0-9a-f]{8}-nouveau""").matches(name)
 
         /**
          * Nom d'élément acceptable venu d'un serveur, ou null : un nom vide, « . », « .. » ou contenant

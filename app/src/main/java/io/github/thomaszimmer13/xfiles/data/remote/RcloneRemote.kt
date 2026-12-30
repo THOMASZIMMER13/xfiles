@@ -20,7 +20,8 @@ class RcloneRemote(
     private val workDir: File,
     private val pollMs: Long = 300,
 ) : RemoteClient {
-    private val fs = "$remote:"
+    /** Nom de ce compte pour rclone. */
+    internal val fs = "$remote:"
 
     private fun rel(path: String) = path.trim('/')
 
@@ -76,6 +77,14 @@ class RcloneRemote(
     override fun uploadFile(source: File, path: String, progress: TransferProgress?) = copyJob(
         path,
         JSONObject().put("srcFs", localFs(source)).put("srcRemote", source.name).put("dstFs", fs).put("dstRemote", rel(path))
+            .put("_config", JSONObject().put("IgnoreTimes", true)),
+        progress,
+    )
+
+    /** Copie le fichier [from] d'un autre compte ([sourceFs]), ou de celui-ci, vers [path] ; rclone s'occupe du trajet. */
+    fun copyFrom(sourceFs: String, from: String, path: String, progress: TransferProgress?) = copyJob(
+        path,
+        JSONObject().put("srcFs", sourceFs).put("srcRemote", rel(from)).put("dstFs", fs).put("dstRemote", rel(path))
             .put("_config", JSONObject().put("IgnoreTimes", true)),
         progress,
     )
@@ -155,6 +164,8 @@ class RcloneRemote(
     }
 
     override val isAlive: Boolean get() = true
+
+    override val atomicUploads: Boolean get() = true
 
     override fun close() = Unit
 

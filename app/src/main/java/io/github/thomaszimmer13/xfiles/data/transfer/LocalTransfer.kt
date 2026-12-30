@@ -31,7 +31,8 @@ sealed interface TransferResult {
 
 data class ClipItem(val path: String, val name: String, val isDirectory: Boolean)
 
-data class ClipContent(val items: List<ClipItem>, val mode: TransferMode)
+/** @param serverId serveur, compte ou coffre d'où viennent les éléments ; null : le téléphone. */
+data class ClipContent(val items: List<ClipItem>, val mode: TransferMode, val serverId: String? = null)
 
 /** Suivi d'un transfert : octets écrits, et demande d'annulation vérifiée à chaque bloc. */
 interface TransferListener {
@@ -74,8 +75,8 @@ class FileClipboard {
     private val _content = MutableStateFlow<ClipContent?>(null)
     val content: StateFlow<ClipContent?> = _content.asStateFlow()
 
-    fun set(items: List<ClipItem>, mode: TransferMode) {
-        _content.value = if (items.isEmpty()) null else ClipContent(items, mode)
+    fun set(items: List<ClipItem>, mode: TransferMode, serverId: String? = null) {
+        _content.value = if (items.isEmpty()) null else ClipContent(items, mode, serverId)
     }
 
     fun clear() {

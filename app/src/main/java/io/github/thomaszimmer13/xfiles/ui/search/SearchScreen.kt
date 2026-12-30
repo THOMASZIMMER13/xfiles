@@ -20,6 +20,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -93,6 +94,10 @@ fun SearchScreen(
         listKey = state.results,
     )
     val openLabel = stringResource(R.string.action_open)
+    var showFilters by remember { mutableStateOf(false) }
+    if (showFilters) {
+        FilterDialog(state.filters, onApply = { showFilters = false; viewModel.setFilters(it) }, onDismiss = { showFilters = false })
+    }
 
     Column(Modifier.fillMaxSize()) {
         if (actionsState.selecting) {
@@ -124,6 +129,13 @@ fun SearchScreen(
                 .padding(horizontal = 16.dp, vertical = 8.dp)
                 .focusRequester(fieldFocus),
         )
+        if (!actionsState.selecting) {
+            TextButton(onClick = { showFilters = true }, modifier = Modifier.padding(horizontal = 8.dp)) { Text(filterSummary(state.filters)) }
+            // Chercher dans le texte peut durer : on peut s'arrêter à ce qui est déjà trouvé.
+            if (state.searching && state.filters.content) {
+                TextButton(onClick = viewModel::stop, modifier = Modifier.padding(horizontal = 8.dp)) { Text(stringResource(R.string.remote_search_stop)) }
+            }
+        }
         val results = state.results
         val summary = when {
             state.searching -> stringResource(R.string.search_running)
@@ -155,12 +167,13 @@ fun SearchScreen(
                     itemsIndexed(results, key = { _, it -> it.item.path }) { index, result ->
                         val item = result.item
                         val where = result.parents.joinToString(", ")
+                        val excerpt = result.excerpt?.let { stringResource(R.string.search_excerpt, it) }
                         ItemRow(
                             icon = itemIcon(item.name, item.isDirectory),
                             title = item.name,
-                            detail = listOf(FileDescriptions.visibleDetail(item), result.parents.joinToString(" › ")).filter { it.isNotEmpty() }.joinToString(" · "),
+                            detail = listOf(FileDescriptions.visibleDetail(item), result.parents.joinToString(" › ")).filter { it.isNotEmpty() }.joinToString(" · ") + excerpt?.let { "\n" + it }.orEmpty(),
                             spoken = positioned(
-                                FileDescriptions.spoken(item) + if (where.isNotEmpty()) ", " + stringResource(R.string.favorite_in, where) else "",
+                                FileDescriptions.spoken(item) + (if (where.isNotEmpty()) ", " + stringResource(R.string.favorite_in, where) else "") + excerpt?.let { ", $it" }.orEmpty(),
                                 index,
                                 results.size,
                             ),

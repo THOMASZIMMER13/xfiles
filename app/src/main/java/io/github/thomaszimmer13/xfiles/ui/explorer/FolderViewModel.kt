@@ -23,12 +23,19 @@ import io.github.thomaszimmer13.xfiles.data.transfer.ClipContent
 import io.github.thomaszimmer13.xfiles.data.transfer.ClipItem
 import io.github.thomaszimmer13.xfiles.data.transfer.TransferMode
 import io.github.thomaszimmer13.xfiles.data.transfer.TransferProgress
+import io.github.thomaszimmer13.xfiles.data.prefs.FolderSort
+import io.github.thomaszimmer13.xfiles.ui.remote.RemotePaste
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -41,6 +48,8 @@ data class FolderUiState(
     val error: Boolean = false,
     val favorites: Set<String> = emptySet(),
     val sort: SortOptions = SortOptions(),
+    /** D'où vient [sort] : tri de ce dossier, ou tri général. */
+    val folderSort: FolderSort = FolderSort(SortOptions(), own = false, general = SortOptions()),
     /** Où placer le focus TalkBack après une création, un renommage ou une suppression. */
     val focusRequest: FocusRequest? = null,
     /** Mode sélection : un appui double coche ou décoche au lieu d'ouvrir. */
@@ -81,6 +90,7 @@ internal fun focusAfterRemoval(before: List<String>, removed: Set<String>): Focu
 }
 
 /** Contenu du dossier affiché dans l'onglet Explorer. */
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class FolderViewModel(application: Application) : AndroidViewModel(application) {
 
     private val container = (application as XFilesApplication).container
@@ -104,8 +114,15 @@ class FolderViewModel(application: Application) : AndroidViewModel(application) 
 
     init {
         viewModelScope.launch {
-            preferences.sortOptions.collect { options ->
+            // Tri du dossier affiché : le sien, ou le tri général. Suivi tant qu'on y est (l'autre panneau peut le changer).
+            _state.map { it.path }.distinctUntilChanged().flatMapLatest { path ->
+                if (path == null) emptyFlow() else preferences.sortFor(path).map { path to it }
+            }.collect { (sortedPath, folderSort) ->
+                if (_state.value.path != sortedPath) return@collect
+                val options = folderSort.options
+                _state.update { it.copy(folderSort = folderSort) }
                 val previous = _state.value.sort
+                if (previous == options) return@collect
                 val raw = rawItems
                 val sorted = sorted(raw, options)
                 // Dossier lu pendant ce tri (au démarrage surtout) : sa liste est gardée, celle-ci est périmée
@@ -141,6 +158,7 @@ class FolderViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun load(path: String) {
+        rawItems = emptyList()
         _state.update {
             FolderUiState(
                 path = path,
@@ -162,8 +180,11 @@ class FolderViewModel(application: Application) : AndroidViewModel(application) 
         _state.update { it.copy(loading = true, error = false) }
         loadJob = viewModelScope.launch {
             try {
-                rawItems = fileSource.list(path, includeHidden = _state.value.sort.showHidden)
-                val options = _state.value.sort
+                // Le tri de ce dossier est connu avant de l'afficher : la liste ne se réordonne pas sous le doigt.
+                val folderSort = preferences.sortFor(path).first()
+                val options = folderSort.options
+                _state.update { if (it.path == path) it.copy(sort = options, folderSort = folderSort) else it }
+                rawItems = fileSource.list(path, includeHidden = options.showHidden)
                 val sorted = sorted(rawItems, options)
                 _state.update { it.copy(items = if (it.sort == options) sorted else FileSorter.sort(rawItems, it.sort), loading = false) }
             } catch (e: CancellationException) {
@@ -301,6 +322,9 @@ class FolderViewModel(application: Application) : AndroidViewModel(application) 
         return generation
     }
 
+    /** Pose ces MP3 pour l'écran « Informations » et quitte la sélection ; renvoie le numéro de la demande. */
+    fun prepareTags(items: List<FileItem>): Int = container.pendingTags.set(items.map { it.path }).also { endSelection(moveFocusToTitle = false) }
+
     fun putSelectionInClipboard(mode: TransferMode) = putInClipboard(selectedItems(), mode)
 
     fun clearClipboard() {
@@ -312,7 +336,11 @@ class FolderViewModel(application: Application) : AndroidViewModel(application) 
     fun paste() {
         val clip = clipboard.content.value ?: return
         val dir = _state.value.path ?: return
-        startOrBusy { transfers.paste(clip, dir, folderName()) }
+        startOrBusy {
+            // Éléments d'un serveur ou d'un compte : téléchargés directement dans ce dossier.
+            if (clip.serverId != null) RemotePaste(getApplication(), container).toPhone(clip, dir, folderName())
+            else transfers.paste(clip, dir, folderName())
+        }
     }
 
     /** Extrait toute l'archive dans le dossier affiché (« Photos.zip » → dossier « Photos »), mot de passe demandé si besoin. */
@@ -529,10 +557,11 @@ class FolderViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     /** Appelé par le dialogue « Trier et afficher » ; annonce le résultat. */
-    fun applySort(options: SortOptions) {
+    fun applySort(options: SortOptions, onlyHere: Boolean) {
         val previous = _state.value.sort
+        val path = _state.value.path ?: return
         viewModelScope.launch {
-            preferences.setSortOptions(options)
+            preferences.setSortFor(path, options, onlyHere)
             val app = getApplication<Application>()
             val messages = mutableListOf(
                 // « Tri : date de modification, plus récents d'abord. » (« de A à Z » garde ses majuscules)
@@ -542,6 +571,7 @@ class FolderViewModel(application: Application) : AndroidViewModel(application) 
                     app.getString(orderLabel(options)).replaceFirstChar { it.lowercase() },
                 ),
             )
+            if (onlyHere) messages += app.getString(R.string.sort_applied_here)
             if (previous.showHidden != options.showHidden) {
                 messages += app.getString(if (options.showHidden) R.string.hidden_shown else R.string.hidden_hidden)
             }

@@ -20,6 +20,12 @@ private val Context.dataStore by preferencesDataStore(
     corruptionHandler = androidx.datastore.core.handlers.ReplaceFileCorruptionHandler { androidx.datastore.preferences.core.emptyPreferences() },
 )
 
+/** Tri appliqué à un dossier ; [own] : c'est le sien, et non le tri [general]. */
+data class FolderSort(val options: SortOptions, val own: Boolean, val general: SortOptions)
+
+/** Dossier [path] favori sur le serveur ou compte [serverId]. */
+data class RemoteFavorite(val serverId: String, val path: String)
+
 /** Réglages persistants : tri, fichiers cachés, favoris (dossiers et fichiers), fichiers ouverts récemment. */
 class PreferencesRepository(private val context: Context) {
 
@@ -27,6 +33,10 @@ class PreferencesRepository(private val context: Context) {
         val SORT_KEY = stringPreferencesKey("sort_key")
         val SORT_DESCENDING = booleanPreferencesKey("sort_descending")
         val SHOW_HIDDEN = booleanPreferencesKey("show_hidden")
+        /** Tri propre à un dossier : lignes « dossier\tcritère\tsens », le plus récent d'abord. */
+        val FOLDER_SORTS = stringPreferencesKey("folder_sorts")
+        /** Dossiers favoris sur les serveurs : lignes « serveur\tchemin ». */
+        val REMOTE_FAVORITES = stringPreferencesKey("remote_favorites")
         /** Chemins séparés par des retours à la ligne, dans l'ordre d'ajout. */
         val FAVORITE_FOLDERS = stringPreferencesKey("favorite_folders")
         /** Fichiers ouverts depuis XFiles : « chemin<TAB>date » par ligne, le plus récent d'abord. */
@@ -50,7 +60,15 @@ class PreferencesRepository(private val context: Context) {
         val DOC_POSITIONS = stringPreferencesKey("doc_positions")
         val EXPLORER_TABS = booleanPreferencesKey("explorer_tabs")
         val DUAL_PANE = booleanPreferencesKey("dual_pane")
+        val WEB_CAN_WRITE = booleanPreferencesKey("web_can_write")
         val SHIZUKU_IN_EXPLORER = booleanPreferencesKey("shizuku_in_explorer")
+    }
+
+    /** Accès depuis un ordinateur : il peut aussi ajouter, renommer et mettre à la corbeille (activé par défaut). */
+    val webCanWrite: Flow<Boolean> = context.dataStore.data.map { it[Keys.WEB_CAN_WRITE] ?: true }.distinctUntilChanged()
+
+    suspend fun setWebCanWrite(value: Boolean) {
+        context.dataStore.edit { it[Keys.WEB_CAN_WRITE] = value }
     }
 
     /** « Données des applications » (Shizuku) dans la racine de l'Explorer (désactivé par défaut). */
@@ -250,19 +268,109 @@ class PreferencesRepository(private val context: Context) {
 
     private fun formatRecents(list: List<RecentEntry>) = list.joinToString("\n") { "${it.path}\t${it.openedAt}" }
 
-    val sortOptions: Flow<SortOptions> = context.dataStore.data.map { prefs ->
-        SortOptions(
-            key = prefs[Keys.SORT_KEY]?.let { runCatching { SortKey.valueOf(it) }.getOrNull() } ?: SortKey.NAME,
-            descending = prefs[Keys.SORT_DESCENDING] ?: false,
-            showHidden = prefs[Keys.SHOW_HIDDEN] ?: false,
-        )
-    }.distinctUntilChanged()
+    /** Tri général, celui des dossiers qui n'ont pas le leur ([sortFor]). */
+    val sortOptions: Flow<SortOptions> = context.dataStore.data.map(::sortOf).distinctUntilChanged()
+
+    private fun sortOf(prefs: androidx.datastore.preferences.core.Preferences) = SortOptions(
+        key = prefs[Keys.SORT_KEY]?.let { runCatching { SortKey.valueOf(it) }.getOrNull() } ?: SortKey.NAME,
+        descending = prefs[Keys.SORT_DESCENDING] ?: false,
+        showHidden = prefs[Keys.SHOW_HIDDEN] ?: false,
+    )
 
     suspend fun setSortOptions(options: SortOptions) {
         context.dataStore.edit { prefs ->
             prefs[Keys.SORT_KEY] = options.key.name
             prefs[Keys.SORT_DESCENDING] = options.descending
             prefs[Keys.SHOW_HIDDEN] = options.showHidden
+        }
+    }
+
+    /**
+     * Tri du dossier [folder] (chemin local, ou [remoteFolder]) : le sien s'il en a un, sinon le tri général.
+     * « Fichiers cachés » reste commun à tous les dossiers.
+     */
+    fun sortFor(folder: String): Flow<FolderSort> = context.dataStore.data.map { prefs ->
+        val general = sortOf(prefs)
+        val own = parseSorts(prefs[Keys.FOLDER_SORTS])[folder]
+        FolderSort(own?.copy(showHidden = general.showHidden) ?: general, own = own != null, general = general)
+    }.distinctUntilChanged()
+
+    /** Applique [options] : à [folder] seulement si [onlyHere], sinon au tri général ([folder] perd alors le sien). */
+    suspend fun setSortFor(folder: String, options: SortOptions, onlyHere: Boolean) {
+        context.dataStore.edit { prefs ->
+            val sorts = parseSorts(prefs[Keys.FOLDER_SORTS])
+            sorts.remove(folder)
+            prefs[Keys.SHOW_HIDDEN] = options.showHidden
+            if (onlyHere) {
+                prefs[Keys.FOLDER_SORTS] = formatSorts(mapOf(folder to options) + sorts)
+            } else {
+                prefs[Keys.FOLDER_SORTS] = formatSorts(sorts)
+                prefs[Keys.SORT_KEY] = options.key.name
+                prefs[Keys.SORT_DESCENDING] = options.descending
+            }
+        }
+    }
+
+    private fun parseSorts(raw: String?): LinkedHashMap<String, SortOptions> {
+        val sorts = LinkedHashMap<String, SortOptions>()
+        raw.orEmpty().split('\n').forEach { line ->
+            val parts = line.split('\t')
+            if (parts.size != 3) return@forEach
+            val key = runCatching { SortKey.valueOf(parts[1]) }.getOrNull() ?: return@forEach
+            sorts[unescape(parts[0])] = SortOptions(key, parts[2] == "1")
+        }
+        return sorts
+    }
+
+    /** Un nom peut contenir un retour à la ligne ou une tabulation, qui séparent ici les lignes et les champs. */
+    private fun escape(s: String) = s.replace("\\", "\\\\").replace("\n", "\\n").replace("\t", "\\t")
+
+    private fun unescape(s: String) = Regex("""\\(.)""").replace(s) { m -> when (m.groupValues[1]) { "n" -> "\n"; "t" -> "\t"; else -> m.groupValues[1] } }
+
+    private fun formatSorts(sorts: Map<String, SortOptions>) = sorts.entries.take(MAX_FOLDER_SORTS)
+        .joinToString("\n") { (folder, o) -> "${escape(folder)}\t${o.key.name}\t${if (o.descending) 1 else 0}" }
+
+    /** Dossiers favoris sur les serveurs et comptes en ligne, dans l'ordre d'ajout. */
+    val remoteFavorites: Flow<List<RemoteFavorite>> = context.dataStore.data.map { parseRemoteFavorites(it[Keys.REMOTE_FAVORITES]) }.distinctUntilChanged()
+
+    private fun parseRemoteFavorites(raw: String?) = raw.orEmpty().split('\n').mapNotNull { line ->
+        val tab = line.indexOf('\t')
+        if (tab <= 0) null else RemoteFavorite(line.substring(0, tab), unescape(line.substring(tab + 1)))
+    }
+
+    /** Ajoute ou retire ; renvoie vrai si le dossier est désormais favori. */
+    suspend fun toggleRemoteFavorite(favorite: RemoteFavorite): Boolean {
+        var added = false
+        editRemoteFavorites { list -> if (favorite in list) list - favorite else (list + favorite).also { added = true } }
+        return added
+    }
+
+    suspend fun removeRemoteFavorite(favorite: RemoteFavorite) = editRemoteFavorites { it - favorite }
+
+    /** Dossier renommé ou déplacé sur un serveur : favoris et tris suivent. */
+    suspend fun onRemotePathRenamed(serverId: String, oldPath: String, newPath: String) {
+        fun follow(path: String) = if (path == oldPath || path.startsWith("$oldPath/")) newPath + path.removePrefix(oldPath) else path
+        editRemoteFavorites { list -> list.map { if (it.serverId == serverId) it.copy(path = follow(it.path)) else it } }
+        val prefix = remoteFolder(serverId, "")
+        context.dataStore.edit { prefs ->
+            val raw = prefs[Keys.FOLDER_SORTS] ?: return@edit
+            prefs[Keys.FOLDER_SORTS] = formatSorts(parseSorts(raw).mapKeys { (k, _) -> if (k.startsWith(prefix)) prefix + follow(k.removePrefix(prefix)) else k })
+        }
+    }
+
+    /** Serveur supprimé : plus rien ne le mentionne. */
+    suspend fun forgetServer(serverId: String) {
+        editRemoteFavorites { list -> list.filterNot { it.serverId == serverId } }
+        val prefix = remoteFolder(serverId, "")
+        context.dataStore.edit { prefs ->
+            prefs[Keys.FOLDER_SORTS]?.let { raw -> prefs[Keys.FOLDER_SORTS] = formatSorts(parseSorts(raw).filterKeys { !it.startsWith(prefix) }) }
+        }
+    }
+
+    private suspend fun editRemoteFavorites(change: (List<RemoteFavorite>) -> List<RemoteFavorite>) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.REMOTE_FAVORITES] = change(parseRemoteFavorites(prefs[Keys.REMOTE_FAVORITES]))
+                .distinct().joinToString("\n") { "${it.serverId}\t${escape(it.path)}" }
         }
     }
 
@@ -336,6 +444,7 @@ class PreferencesRepository(private val context: Context) {
             prefs[Keys.FAVORITE_FOLDERS] = current.joinToString("\n") { follow(it) }
             prefs[Keys.RECENT_FILES] = formatRecents(parseRecents(prefs[Keys.RECENT_FILES]).map { it.copy(path = follow(it.path)) })
             prefs[Keys.RECENT_FOLDERS] = formatRecents(parseRecents(prefs[Keys.RECENT_FOLDERS]).map { it.copy(path = follow(it.path)) })
+            prefs[Keys.FOLDER_SORTS]?.let { raw -> prefs[Keys.FOLDER_SORTS] = formatSorts(parseSorts(raw).mapKeys { follow(it.key) }) }
             for (key in listOf(Keys.DOC_POSITIONS, Keys.RESUME_POSITIONS)) {
                 prefs[key]?.let { raw ->
                     prefs[key] = raw.lines().filter { it.isNotEmpty() }
@@ -345,9 +454,13 @@ class PreferencesRepository(private val context: Context) {
         }
     }
 
-    private companion object {
-        const val MAX_RECENTS = 50
-        const val MAX_RECENT_FOLDERS = 20
-        const val MAX_RESUME = 100
+    companion object {
+        /** Nom d'un dossier de serveur dans les réglages par dossier. */
+        fun remoteFolder(serverId: String, path: String) = "serveur:$serverId:$path"
+
+        private const val MAX_FOLDER_SORTS = 300
+        private const val MAX_RECENTS = 50
+        private const val MAX_RECENT_FOLDERS = 20
+        private const val MAX_RESUME = 100
     }
 }

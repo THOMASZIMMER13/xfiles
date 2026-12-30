@@ -31,7 +31,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.thomaszimmer13.xfiles.ui.theme.XFilesTheme
 
 /** FragmentActivity : nécessaire à la fenêtre d'identification d'Android (verrouillage, coffres). */
-class MainActivity : FragmentActivity() {
+open class MainActivity : FragmentActivity() {
     /** Vrai si cette fenêtre a reçu un partage ou une demande de fichier : à oublier quand elle se ferme. */
     private var ownsRequest = false
 
@@ -78,11 +78,15 @@ class MainActivity : FragmentActivity() {
                 if (locked) {
                     LockScreen(onUnlocked = lock::unlocked, onDisable = { lock.setEnabled(false); lock.unlocked() })
                 } else {
-                    holder.SaveableStateProvider("app") { XFilesApp() }
+                    holder.SaveableStateProvider("app") { Content() }
                 }
             }
         }
     }
+
+    /** Ce que montre la fenêtre, une fois l'app déverrouillée. */
+    @androidx.compose.runtime.Composable
+    protected open fun Content() = XFilesApp()
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
@@ -142,7 +146,7 @@ class MainActivity : FragmentActivity() {
             externalCacheDirs.filterNotNull()
 
     /** Traduit ce que demande l'intent (partage, choix d'un fichier, raccourci) pour l'interface. */
-    private fun handle(intent: Intent?) {
+    protected open fun handle(intent: Intent?) {
         val incoming = (application as XFilesApplication).container.incoming
         val request = when (intent?.action) {
             Intent.ACTION_SEND -> IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)

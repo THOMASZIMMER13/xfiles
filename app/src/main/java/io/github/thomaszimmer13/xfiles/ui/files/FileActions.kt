@@ -126,6 +126,9 @@ class FileActions(
     fun parentCrumbs(path: String): List<Crumb> =
         Breadcrumbs.of(File(path).parent.orEmpty(), container.volumeRepository.volumeRoots())
 
+    /** Pose ces MP3 pour l'écran « Informations » et quitte la sélection ; renvoie le numéro de la demande. */
+    fun prepareTags(items: List<FileItem>): Int = container.pendingTags.set(items.map { it.path }).also { if (_state.value.selecting) endSelection(moveFocusToTitle = false) }
+
     fun consumeFocusRequest() = _state.update { it.copy(focusRequest = null) }
 
     // --- Actions sur un élément ---

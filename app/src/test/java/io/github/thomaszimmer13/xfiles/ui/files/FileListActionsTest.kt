@@ -53,7 +53,7 @@ import java.io.File
  * Garde-fou : si un écran qui liste des fichiers du téléphone oublie une action essentielle, ce test échoue.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35])
+@Config(sdk = [35], qualifiers = "w400dp-h900dp")
 class FileListActionsTest {
 
     @get:Rule val compose = createComposeRule()
@@ -147,6 +147,8 @@ class FileListActionsTest {
         compose.setContent { SearchScreen(scope = tmp.root.path, onOpen = {}, onReveal = {}, onBack = {}, viewModel = viewModel) }
         compose.waitForIdle()
         viewModel.setQuery("a")
+        // La pause de frappe suit l'horloge du téléphone simulé, qui n'avance presque pas toute seule.
+        org.robolectric.shadows.ShadowLooper.idleMainLooper(1, java.util.concurrent.TimeUnit.SECONDS)
         waitFor("a.txt")
         assertFileRow("a.txt")
         waitFor("vacances.jpg")

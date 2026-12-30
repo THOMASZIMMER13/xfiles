@@ -17,6 +17,13 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.combine
+import io.github.thomaszimmer13.xfiles.a11y.FileTypeDescriber
+import io.github.thomaszimmer13.xfiles.data.remote.RemoteClient
+import io.github.thomaszimmer13.xfiles.data.prefs.RemoteFavorite
+import io.github.thomaszimmer13.xfiles.ui.browser.Routes
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -78,7 +85,14 @@ data class FavoritesUiState(
     val loaded: Boolean = false,
     /** Favori qui vient d'être monté ou descendu : le focus TalkBack reste dessus. */
     val movedPath: String? = null,
+    /** Dossiers favoris sur les serveurs et comptes en ligne. */
+    val remote: List<RemoteFavoriteRow> = emptyList(),
 )
+
+/** [name] : nom du dossier, ou du serveur pour sa racine ; [server] : sur quel serveur, null pour une racine. */
+data class RemoteFavoriteRow(val favorite: RemoteFavorite, val name: String, val server: String?) {
+    val route: String get() = Routes.remote(favorite.serverId, favorite.path)
+}
 
 class FavoritesViewModel(application: Application) : AndroidViewModel(application), FileListHost {
     private val container = (application as XFilesApplication).container
@@ -113,6 +127,29 @@ class FavoritesViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
+    init {
+        viewModelScope.launch {
+            if (container.servers.servers.value.isEmpty()) container.servers.load()
+            combine(preferences.remoteFavorites, container.servers.servers) { favorites, servers ->
+                favorites.mapNotNull { f ->
+                    val server = servers.firstOrNull { it.id == f.serverId } ?: container.servers.get(f.serverId) ?: return@mapNotNull null
+                    if (f.path == "/") RemoteFavoriteRow(f, server.name, null) else RemoteFavoriteRow(f, RemoteClient.nameOf(f.path), server.name)
+                }
+            }.collect { rows -> _state.update { it.copy(remote = rows) } }
+        }
+    }
+
+    /** Retire un dossier de serveur des favoris ; le focus passe au voisin. */
+    fun remove(row: RemoteFavoriteRow) {
+        viewModelScope.launch {
+            val before = _state.value.let { s -> (s.folders + s.files).map { it.path } + s.remote.map { it.route } }
+            preferences.removeRemoteFavorite(row.favorite)
+            _state.first { row !in it.remote }
+            actions.focusAfter(before, setOf(row.route))
+            announcer.announce(getApplication<Application>().getString(R.string.favorite_removed, row.name))
+        }
+    }
+
     fun reload() {
         viewModelScope.launch { refresh() }
     }
@@ -134,12 +171,13 @@ class FavoritesViewModel(application: Application) : AndroidViewModel(applicatio
             }
         }
         // Un favori introuvable reste avec les dossiers (les favoris de dossiers sont les plus anciens).
-        _state.value = FavoritesUiState(
-            folders = all.filter { it.item?.isDirectory != false },
-            files = all.filter { it.item?.isDirectory == false },
-            loaded = true,
-            movedPath = _state.value.movedPath,
-        )
+        _state.update {
+            it.copy(
+                folders = all.filter { f -> f.item?.isDirectory != false },
+                files = all.filter { f -> f.item?.isDirectory == false },
+                loaded = true,
+            )
+        }
     }
 
     /** Monte ou descend [favorite] d'une place dans sa section, et annonce sa nouvelle position. */
@@ -151,7 +189,7 @@ class FavoritesViewModel(application: Application) : AndroidViewModel(applicatio
                 f.isDirectory || !f.exists()
             } ?: return@launch
             val count = if (isFolder) _state.value.folders.size else _state.value.files.size
-            _state.value = _state.value.copy(movedPath = favorite.path)
+            _state.update { it.copy(movedPath = favorite.path) }
             announcer.announce(
                 getApplication<Application>().getString(
                     if (up) R.string.favorite_moved_up else R.string.favorite_moved_down,
@@ -162,13 +200,13 @@ class FavoritesViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun consumeMoved() {
-        _state.value = _state.value.copy(movedPath = null)
+        _state.update { it.copy(movedPath = null) }
     }
 
     /** Retire des favoris ; le focus passe au voisin. */
     fun remove(favorite: Favorite) {
         viewModelScope.launch {
-            val before = _state.value.let { s -> (s.folders + s.files).map { it.path } }
+            val before = _state.value.let { s -> (s.folders + s.files).map { it.path } + s.remote.map { it.route } }
             preferences.removeFavorite(favorite.path)
             paths = paths - favorite.path
             refresh()
@@ -214,7 +252,9 @@ fun FavoritesScreen(
     var actionFocus by remember { mutableStateOf<String?>(null) }
     val rowFocus = remember { FocusRequester() }
     val focusTarget = focusPath?.let { target ->
-        (state.folders + state.files).firstOrNull { target == it.path || target.startsWith(it.path + "/") }?.path
+        val remote = Routes.parse(target) as? Routes.Route.Remote
+        if (remote != null) state.remote.firstOrNull { it.favorite.serverId == remote.serverId && it.favorite.path == remote.path }?.route
+        else (state.folders + state.files).firstOrNull { target == it.path || target.startsWith(it.path + "/") }?.path
     }
     FocusOnceEffect(ready = state.loaded && focusTarget != null) {
         withFrameNanos { }
@@ -239,7 +279,9 @@ fun FavoritesScreen(
         if (state.files.isNotEmpty()) {
             index++
             state.files.indexOfFirst { it.path == path }.let { if (it >= 0) return index + it }
+            index += state.files.size
         }
+        state.remote.indexOfFirst { it.route == path }.let { if (it >= 0) return index + 1 + it }
         return -1
     }
     FileFocusEffect(actions, listState, titleFocus, rowFocus, ::indexOf, onItem = { actionFocus = it }, listKey = state)
@@ -265,7 +307,7 @@ fun FavoritesScreen(
             IncomingBanner(onSaveHere = null)
         }
         Box(Modifier.weight(1f)) {
-            if (state.loaded && state.folders.isEmpty() && state.files.isEmpty()) {
+            if (state.loaded && state.folders.isEmpty() && state.files.isEmpty() && state.remote.isEmpty()) {
                 Text(
                     stringResource(R.string.empty_favorites),
                     style = MaterialTheme.typography.bodyLarge,
@@ -284,6 +326,24 @@ fun FavoritesScreen(
                         item(key = "h-files") { SectionHeader(stringResource(R.string.section_files)) }
                         itemsIndexed(state.files, key = { _, it -> "f:" + it.path }) { index, fav ->
                             FavoriteRow(fav, index, state.files.size, if (fav.path == focusedPath) rowFocus else null, launcher::open, viewModel::remove, viewModel::move, row, actionsState)
+                        }
+                    }
+                    if (state.remote.isNotEmpty()) {
+                        item(key = "h-remote") { SectionHeader(stringResource(R.string.section_remote_favorites)) }
+                        itemsIndexed(state.remote, key = { _, it -> "r:" + it.route }) { index, fav ->
+                            val where = fav.server?.let { stringResource(R.string.favorite_on_server, it) }
+                            // Pendant une sélection (fichiers du téléphone), ces lignes restent lisibles mais inactives.
+                            val idle = actionsState.selecting
+                            ItemRow(
+                                icon = R.drawable.ic_cloud,
+                                title = fav.name,
+                                detail = where,
+                                spoken = positioned(listOfNotNull(fav.name, FileTypeDescriber.describe(fav.name, true), where).joinToString(", "), index, state.remote.size),
+                                clickLabel = stringResource(R.string.action_open),
+                                onClick = if (idle) null else ({ onOpen(fav.route) }),
+                                actions = if (idle) emptyList() else listOf(RowAction(removeLabel) { viewModel.remove(fav) }),
+                                focusRequester = if (fav.route == focusedPath) rowFocus else null,
+                            )
                         }
                     }
                 }

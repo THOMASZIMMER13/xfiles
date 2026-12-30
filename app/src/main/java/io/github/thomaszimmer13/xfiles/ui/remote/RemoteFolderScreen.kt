@@ -59,7 +59,11 @@ import io.github.thomaszimmer13.xfiles.R
 import io.github.thomaszimmer13.xfiles.a11y.FileDescriptions
 import io.github.thomaszimmer13.xfiles.data.remote.RemoteClient
 import io.github.thomaszimmer13.xfiles.data.remote.RemoteEntry
-import io.github.thomaszimmer13.xfiles.data.source.FileItem
+import io.github.thomaszimmer13.xfiles.data.remote.Protocol
+import io.github.thomaszimmer13.xfiles.data.transfer.TransferMode
+import io.github.thomaszimmer13.xfiles.ui.components.ActionsDropdown
+import io.github.thomaszimmer13.xfiles.ui.explorer.ClipboardBanner
+import io.github.thomaszimmer13.xfiles.ui.explorer.SortDialog
 import io.github.thomaszimmer13.xfiles.domain.NameValidator
 import io.github.thomaszimmer13.xfiles.ui.browser.Routes
 import io.github.thomaszimmer13.xfiles.ui.components.FocusOnceEffect
@@ -78,8 +82,6 @@ import io.github.thomaszimmer13.xfiles.data.open.FileOpener
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 
-private fun RemoteEntry.asItem() = FileItem(path, name, isDirectory, size, lastModified, null)
-
 /** Élément de [parent] (chemin distant) qui mène vers [target] : celui d'où l'on revient. */
 internal fun remoteChildToward(parent: String, target: String?): String? {
     val prefix = if (parent == "/") "/" else "$parent/"
@@ -88,9 +90,12 @@ internal fun remoteChildToward(parent: String, target: String?): String? {
 }
 
 /**
- * Dossier d'un serveur : une ligne par élément (nom, taille, date), actions Télécharger, Renommer,
- * Supprimer ; « Envoyer ici » envoie le presse-papiers d'XFiles. Ouvrir un fichier le copie d'abord
- * dans le téléphone (cache), puis l'ouvre comme un fichier local.
+ * Dossier d'un serveur : une ligne par élément (nom, taille, date), actions Télécharger, Copier, Déplacer, Renommer,
+ * Supprimer… ; « Coller ici » reçoit le presse-papiers d'XFiles, venu du téléphone ou d'un serveur. Ouvrir un fichier
+ * le copie d'abord dans le téléphone (cache), puis l'ouvre comme un fichier local.
+ *
+ * Avec [search], le même écran cherche sous [path] : champ de recherche, puis résultats, avec les mêmes actions et
+ * « Afficher dans le dossier ».
  */
 @Composable
 fun RemoteFolderScreen(
@@ -100,7 +105,10 @@ fun RemoteFolderScreen(
     onBack: () -> Unit,
     /** Chemin d'où l'on revient : le focus est replacé sur l'élément qui y mène (audit M-06). */
     focusPath: String? = null,
-    viewModel: RemoteFolderViewModel = viewModel(key = "remote:$serverId:$path"),
+    search: Boolean = false,
+    /** Affiche un résultat de recherche dans son dossier, focus dessus. */
+    onReveal: (String) -> Unit = {},
+    viewModel: RemoteFolderViewModel = viewModel(key = (if (search) "remote-search" else "remote") + ":$serverId:$path"),
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val appLock = remember(context) { (context.applicationContext as io.github.thomaszimmer13.xfiles.XFilesApplication).container.appLock }
@@ -115,20 +123,27 @@ fun RemoteFolderScreen(
         )
         return
     }
-    LaunchedEffect(serverId, path) { if (viewModel.state.value.server == null) viewModel.load(serverId, path) else viewModel.refreshQuietly() }
+    LaunchedEffect(serverId, path) { if (viewModel.state.value.server == null) viewModel.load(serverId, path, search) else viewModel.refreshQuietly() }
     val state by viewModel.state.collectAsStateWithLifecycle()
     val announcement by viewModel.announcer.message.collectAsStateWithLifecycle()
     val launcher = rememberFileLauncher(onRoute = onOpen, onProblem = { viewModel.announcer.announce(it) })
     val titleFocus = remember { FocusRequester() }
     val itemFocus = remember { FocusRequester() }
     val listState = rememberLazyListState()
-    val focusTarget = remoteChildToward(path, focusPath)
+    val focusTarget = remember(focusPath) {
+        if (search) viewModel.state.value.entries.firstOrNull { focusPath != null && (focusPath == it.path || focusPath.startsWith(it.path + "/")) }?.path
+        else remoteChildToward(path, focusPath)
+    }
+    val fieldFocus = remember { FocusRequester() }
+    if (search) androidx.compose.runtime.DisposableEffect(Unit) { onDispose { viewModel.stopSearch(quiet = true) } }
     FocusOnceEffect(ready = !state.loading && !state.locked) {
         val index = state.entries.indexOfFirst { it.path == focusTarget }
         if (index >= 0) {
             listState.scrollToItem(index)
             withFrameNanos { }
             runCatching { itemFocus.requestFocus() }.onFailure { titleFocus.requestFocus() }
+        } else if (search && state.entries.isEmpty()) {
+            fieldFocus.requestFocus()
         } else {
             titleFocus.requestFocus()
         }
@@ -137,6 +152,11 @@ fun RemoteFolderScreen(
     var focusedPath by remember { mutableStateOf(focusTarget) }
     RemoteFocusEffect(state.entries, state.focusRequest, listState, itemFocus, titleFocus, { focusedPath = it }, viewModel::consumeFocusRequest)
     var newFolder by remember { mutableStateOf(false) }
+    var showSort by remember { mutableStateOf(false) }
+    var showMore by remember { mutableStateOf(false) }
+    val clip by remember(context) { (context.applicationContext as io.github.thomaszimmer13.xfiles.XFilesApplication).container.clipboard.content }.collectAsStateWithLifecycle()
+    val favorites by remember(context) { (context.applicationContext as io.github.thomaszimmer13.xfiles.XFilesApplication).container.preferences.remoteFavorites }
+        .collectAsStateWithLifecycle(emptyList())
     var renaming by remember { mutableStateOf<RemoteEntry?>(null) }
     var deleting by remember { mutableStateOf<RemoteEntry?>(null) }
     var details by remember { mutableStateOf<RemoteEntry?>(null) }
@@ -180,6 +200,7 @@ fun RemoteFolderScreen(
     val spokenTitle = when {
         server == null -> folderName
         state.locked -> stringResource(R.string.vault_title_locked, server.name)
+        search -> stringResource(R.string.search_in, if (path == "/") server.name else stringResource(R.string.remote_folder_on, folderName, server.name))
         path == "/" -> stringResource(R.string.remote_title_root, server.name, state.entries.size)
         else -> stringResource(R.string.remote_title, folderName, server.name, state.entries.size)
     }
@@ -193,12 +214,12 @@ fun RemoteFolderScreen(
                 titleFocus = titleFocus,
             )
         } else XFilesTopBar(
-            title = folderName,
+            title = if (search) stringResource(R.string.action_search) else folderName,
             spokenTitle = spokenTitle,
             onBack = onBack,
             titleFocus = titleFocus,
             actions = {
-                if (server != null && server.protocol == io.github.thomaszimmer13.xfiles.data.remote.Protocol.VAULT && !state.locked) {
+                if (server != null && server.protocol == Protocol.VAULT && !state.locked) {
                     IconButton(onClick = viewModel::lockVault) {
                         Icon(painterResource(R.drawable.ic_lock), contentDescription = stringResource(R.string.vault_lock))
                     }
@@ -208,16 +229,32 @@ fun RemoteFolderScreen(
                         Icon(painterResource(R.drawable.ic_select), contentDescription = stringResource(R.string.action_select))
                     }
                 }
-                if (server != null && !state.locked) {
-                    IconButton(onClick = viewModel::uploadClipboard) {
-                        Icon(painterResource(R.drawable.ic_paste), contentDescription = stringResource(R.string.remote_upload_here))
+                if (server != null && !state.locked && !search) {
+                    IconButton(onClick = { onOpen(Routes.remoteSearch(serverId, path)) }) {
+                        Icon(painterResource(R.drawable.ic_search), contentDescription = stringResource(R.string.action_search))
                     }
-                    IconButton(onClick = { newFolder = true }) {
-                        Icon(painterResource(R.drawable.ic_new_folder), contentDescription = stringResource(R.string.new_folder_title))
+                    androidx.compose.foundation.layout.Box {
+                        IconButton(onClick = { showMore = true }) {
+                            Icon(painterResource(R.drawable.ic_more), contentDescription = stringResource(R.string.action_more))
+                        }
+                        ActionsDropdown(
+                            showMore,
+                            listOfNotNull(
+                                RowAction(stringResource(R.string.new_folder_title)) { newFolder = true },
+                                RowAction(stringResource(R.string.sort_title)) { showSort = true },
+                                if (state.canRemember) RowAction(stringResource(if (state.isFavorite) R.string.action_remove_favorite else R.string.action_add_favorite)) { viewModel.toggleFavorite(path) } else null,
+                            ),
+                        ) { showMore = false }
                     }
                 }
             },
         )
+        val waiting = clip
+        if (waiting != null && server != null && !search && !state.locked && !state.selecting) {
+            ClipboardBanner(waiting, onPaste = viewModel::paste, onClear = viewModel::clearClipboard)
+        }
+        val searching = state.search
+        if (searching != null && !state.locked && !state.selecting) RemoteSearchHeader(searching, state.entries.size, fieldFocus, viewModel)
         StatusMessage(announcement)
         when {
             state.locked && server != null -> io.github.thomaszimmer13.xfiles.ui.vault.VaultUnlockPanel(server, state.unlocking, viewModel)
@@ -226,11 +263,12 @@ fun RemoteFolderScreen(
                 Text(state.error!!, style = MaterialTheme.typography.bodyLarge)
                 Button(onClick = viewModel::refresh) { Text(stringResource(R.string.remote_retry)) }
                 when (server?.protocol) {
-                    null, io.github.thomaszimmer13.xfiles.data.remote.Protocol.VAULT -> Unit
-                    io.github.thomaszimmer13.xfiles.data.remote.Protocol.SHIZUKU -> TextButton(onClick = { onOpen(Routes.SHIZUKU) }) { Text(stringResource(R.string.shizuku_open_guide)) }
+                    null, Protocol.VAULT -> Unit
+                    Protocol.SHIZUKU -> TextButton(onClick = { onOpen(Routes.SHIZUKU) }) { Text(stringResource(R.string.shizuku_open_guide)) }
                     else -> TextButton(onClick = { onOpen(Routes.serverEdit(server.id)) }) { Text(stringResource(R.string.remote_edit_server)) }
                 }
             }
+            search && state.entries.isEmpty() -> Unit
             state.entries.isEmpty() -> Text(stringResource(R.string.folder_empty), modifier = Modifier.padding(16.dp))
             else -> RemoteEntryList(
                 entries = state.entries,
@@ -252,6 +290,12 @@ fun RemoteFolderScreen(
                             delete = { deleting = entry },
                             openWith = if (entry.isDirectory) null else ({ viewModel.openWith(entry) }),
                             select = { viewModel.startSelection(entry) },
+                            copy = { viewModel.putInClipboard(listOf(entry), TransferMode.COPY) },
+                            move = { viewModel.putInClipboard(listOf(entry), TransferMode.MOVE) },
+                            favorite = if (entry.isDirectory && state.canRemember) ({ viewModel.toggleFavorite(entry.path) }) else null,
+                            isFavorite = favorites.any { it.serverId == serverId && it.path == entry.path },
+                            reveal = if (search) ({ onReveal(Routes.remote(serverId, entry.path)) }) else null,
+                            where = if (search) RemoteClient.parent(entry.path).trim('/').split('/').filter { it.isNotEmpty() }.joinToString(", ").ifEmpty { server?.name } else null,
                         )
             }
         }
@@ -261,6 +305,8 @@ fun RemoteFolderScreen(
                 HorizontalDivider()
                 Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
                     ToolButton(R.drawable.ic_paste, stringResource(R.string.remote_download_short), enabled, viewModel::downloadSelection)
+                    ToolButton(R.drawable.ic_copy, stringResource(R.string.action_copy), enabled) { viewModel.putSelectionInClipboard(TransferMode.COPY) }
+                    ToolButton(R.drawable.ic_move, stringResource(R.string.action_move), enabled) { viewModel.putSelectionInClipboard(TransferMode.MOVE) }
                     ToolButton(R.drawable.ic_share, stringResource(R.string.action_share), enabled, viewModel::shareSelection)
                     ToolButton(R.drawable.ic_delete, stringResource(R.string.remote_delete), enabled) { confirmDeleteSelection = true }
                 }
@@ -279,6 +325,14 @@ fun RemoteFolderScreen(
         )
     }
 
+    if (showSort) {
+        SortDialog(
+            folder = state.folderSort,
+            canBeOwn = state.canRemember,
+            onApply = { options, onlyHere -> showSort = false; viewModel.applySort(options, onlyHere) },
+            onDismiss = { showSort = false },
+        )
+    }
     if (newFolder) {
         NameDialog(
             title = stringResource(R.string.new_folder_title),
@@ -404,17 +458,62 @@ internal class EntryActions(
     val openWith: (() -> Unit)? = null,
     /** Entre en mode sélection en cochant cet élément. */
     val select: (() -> Unit)? = null,
+    /** Mettent l'élément dans le presse-papiers, pour le coller sur le téléphone ou un serveur. */
+    val copy: (() -> Unit)? = null,
+    val move: (() -> Unit)? = null,
+    /** Dossier : ajoute aux Favoris ou en retire. */
+    val favorite: (() -> Unit)? = null,
+    val isFavorite: Boolean = false,
+    /** Résultat de recherche : l'afficher dans son dossier. */
+    val reveal: (() -> Unit)? = null,
+    /** Résultat de recherche : dossiers qui le contiennent, lus après la date. */
+    val where: String? = null,
 )
+
+/** Champ de recherche, bouton Rechercher ou Arrêter, et ce qui a été parcouru (lu quand on y passe, pas annoncé). */
+@Composable
+private fun RemoteSearchHeader(search: RemoteSearch, count: Int, fieldFocus: FocusRequester, viewModel: RemoteFolderViewModel) {
+    val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+    fun start() {
+        keyboard?.hide()
+        viewModel.startSearch()
+    }
+    Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+        androidx.compose.material3.OutlinedTextField(
+            value = search.query,
+            onValueChange = viewModel::setQuery,
+            label = { Text(stringResource(R.string.search_label)) },
+            singleLine = true,
+            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search),
+            keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { start() }),
+            modifier = Modifier.fillMaxWidth().focusRequester(fieldFocus),
+        )
+        if (search.running) {
+            Button(onClick = { viewModel.stopSearch() }, modifier = Modifier.padding(top = 8.dp)) { Text(stringResource(R.string.remote_search_stop)) }
+        } else {
+            Button(onClick = ::start, enabled = search.query.isNotBlank(), modifier = Modifier.padding(top = 8.dp)) { Text(stringResource(R.string.action_search)) }
+        }
+        val folders = androidx.compose.ui.res.pluralStringResource(R.plurals.remote_search_folders, search.folders, search.folders)
+        val status = when {
+            search.running -> listOf(stringResource(R.string.search_running), folders).joinToString(" ")
+            !search.finished -> stringResource(R.string.remote_search_hint)
+            search.truncated -> stringResource(R.string.search_truncated, count)
+            count == 0 -> listOf(stringResource(R.string.search_none), folders).joinToString(" ")
+            else -> listOf(androidx.compose.ui.res.pluralStringResource(R.plurals.search_count, count, count), folders).joinToString(" ")
+        }
+        Text(status, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp))
+    }
+}
 
 /**
  * Une ligne = un seul élément TalkBack : nom, type, taille, date (si le serveur les donne).
- * Actions : Télécharger, Ouvrir avec, Partager, Renommer, Détails, Copier le chemin, Sélectionner, et en
- * dernier Supprimer du serveur. En mode sélection, la ligne devient une case à cocher.
+ * Actions : (Afficher dans le dossier), Télécharger, Ouvrir avec, Partager, Copier, Déplacer, Renommer, (Favoris),
+ * Détails, Copier le chemin, Sélectionner, et en dernier Supprimer du serveur. En mode sélection, la ligne devient une case à cocher.
  */
 @Composable
 private fun EntryRow(entry: RemoteEntry, focusRequester: FocusRequester?, actions: EntryActions, selecting: Boolean, selected: Boolean, onToggle: () -> Unit) {
     val item = entry.asItem()
-    val spoken = FileDescriptions.spoken(item)
+    val spoken = FileDescriptions.spoken(item) + actions.where?.let { ", " + stringResource(R.string.favorite_in, it) }.orEmpty()
     val openLabel = stringResource(R.string.action_open)
     val downloadLabel = stringResource(R.string.remote_download)
     val shareLabel = stringResource(R.string.action_share)
@@ -425,11 +524,19 @@ private fun EntryRow(entry: RemoteEntry, focusRequester: FocusRequester?, action
     val openWithLabel = stringResource(R.string.action_open_with)
     val selectLabel = stringResource(R.string.action_select)
     val checkLabel = stringResource(if (selected) R.string.toggle_unselect else R.string.toggle_select)
+    val copyLabel = stringResource(R.string.action_copy)
+    val moveLabel = stringResource(R.string.action_move)
+    val favoriteLabel = stringResource(if (actions.isFavorite) R.string.action_remove_favorite else R.string.action_add_favorite)
+    val revealLabel = stringResource(R.string.action_reveal)
     val menu = buildList {
+        actions.reveal?.let { reveal -> add(RowAction(revealLabel) { reveal() }) }
         add(RowAction(downloadLabel) { actions.download() })
         actions.openWith?.let { openWith -> add(RowAction(openWithLabel) { openWith() }) }
         actions.share?.let { share -> add(RowAction(shareLabel) { share() }) }
+        actions.copy?.let { copy -> add(RowAction(copyLabel) { copy() }) }
+        actions.move?.let { move -> add(RowAction(moveLabel) { move() }) }
         add(RowAction(renameLabel) { actions.rename() })
+        actions.favorite?.let { favorite -> add(RowAction(favoriteLabel) { favorite() }) }
         add(RowAction(detailsLabel) { actions.details() })
         add(RowAction(copyPathLabel) { actions.copyPath() })
         actions.select?.let { select -> add(RowAction(selectLabel) { select() }) }
@@ -466,7 +573,7 @@ private fun EntryRow(entry: RemoteEntry, focusRequester: FocusRequester?, action
             Spacer(Modifier.width(16.dp))
             Column(Modifier.weight(1f)) {
                 Text(entry.name, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                val detail = FileDescriptions.visibleDetail(item)
+                val detail = listOfNotNull(FileDescriptions.visibleDetail(item).ifEmpty { null }, actions.where).joinToString(" · ")
                 if (detail.isNotEmpty()) Text(detail, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             if (!selecting) RowMenu(menu)

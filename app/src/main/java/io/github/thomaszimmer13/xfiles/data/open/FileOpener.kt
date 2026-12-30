@@ -3,11 +3,15 @@ package io.github.thomaszimmer13.xfiles.data.open
 import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.webkit.MimeTypeMap
 import androidx.core.content.FileProvider
+import io.github.thomaszimmer13.xfiles.OpenFileActivity
+import io.github.thomaszimmer13.xfiles.R
 import java.io.File
 import java.util.Locale
 
@@ -34,7 +38,22 @@ object FileOpener {
         val view = Intent(Intent.ACTION_VIEW)
             .setDataAndType(uri, mimeType(name))
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
-        return start(context, if (chooserTitle != null) Intent.createChooser(view, chooserTitle) else view)
+        val own = ComponentName(context, OpenFileActivity::class.java)
+        if (chooserTitle == null && !offersItself(context, view, own)) return start(context, view)
+        // XFiles sait aussi ouvrir ce type pour les autres apps : il ne se propose pas à lui-même.
+        val chooser = Intent.createChooser(view, chooserTitle ?: context.getString(R.string.chooser_open_with))
+            .putExtra(Intent.EXTRA_EXCLUDE_COMPONENTS, arrayOf(own))
+        return start(context, chooser)
+    }
+
+    /** Vrai si Android ouvrirait [view] avec XFiles, ou le montrerait dans la liste faute d'app par défaut. */
+    private fun offersItself(context: Context, view: Intent, own: ComponentName): Boolean {
+        val packages = context.packageManager
+        val candidates = packages.queryIntentActivities(view, PackageManager.MATCH_DEFAULT_ONLY)
+        if (candidates.none { it.activityInfo.name == own.className && it.activityInfo.packageName == own.packageName }) return false
+        val chosen = packages.resolveActivity(view, PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo ?: return true
+        // Une vraie app par défaut figure parmi les candidates ; la liste de choix d'Android, non.
+        return chosen.packageName == own.packageName || candidates.none { it.activityInfo.packageName == chosen.packageName && it.activityInfo.name == chosen.name }
     }
 
     fun share(context: Context, path: String, name: String, chooserTitle: String): Result {

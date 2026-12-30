@@ -37,6 +37,7 @@ import io.github.thomaszimmer13.xfiles.ui.explorer.FocusRequest
 import io.github.thomaszimmer13.xfiles.ui.explorer.NameDialog
 import io.github.thomaszimmer13.xfiles.ui.explorer.TrashConfirmDialog
 import io.github.thomaszimmer13.xfiles.ui.player.AddToPlaylistDialog
+import io.github.thomaszimmer13.xfiles.ui.tags.PendingTags
 import java.io.File
 
 /** Libellés des actions de ligne, lus une fois par écran. */
@@ -51,6 +52,7 @@ class FileActionLabels internal constructor(
     val ocr: String,
     val enqueue: String,
     val addPlaylist: String,
+    val tags: String,
     val extract: String,
     val compress: String,
     val addFavorite: String,
@@ -73,6 +75,7 @@ fun rememberFileActionLabels() = FileActionLabels(
     ocr = stringResource(R.string.ocr_action),
     enqueue = stringResource(R.string.player_enqueue),
     addPlaylist = stringResource(R.string.player_add_to_playlist),
+    tags = stringResource(R.string.tags_action),
     extract = stringResource(R.string.action_extract_beside),
     compress = stringResource(R.string.action_compress),
     addFavorite = stringResource(R.string.action_add_favorite),
@@ -86,7 +89,7 @@ fun rememberFileActionLabels() = FileActionLabels(
 /**
  * Actions personnalisées TalkBack d'un fichier ou dossier, dans l'ordre de l'Explorer :
  * afficher dans le dossier, ouvrir avec, partager, renommer, copier, déplacer, dupliquer, (reconnaître le texte,
- * file de lecture, liste de lecture, extraire), compresser, favori, (raccourci), [extras], sélectionner,
+ * file de lecture, liste de lecture, informations d'un MP3, extraire), compresser, favori, (raccourci), [extras], sélectionner,
  * détails, et en dernier mettre à la corbeille.
  *
  * @param favorites null pour ne pas proposer l'action Favori (écran Favoris, qui a « Retirer des favoris »).
@@ -119,6 +122,7 @@ fun fileRowActions(
     }
     if (file && MediaKinds.isMedia(item.name)) add(RowAction(labels.enqueue) { launcher.enqueue(listOf(item.path)) })
     if (file && MediaKinds.isAudio(item.name)) add(RowAction(labels.addPlaylist) { actions.askPlaylist(item) })
+    if (file && PendingTags.canEdit(item.name)) add(RowAction(labels.tags) { onOpen(Routes.tags(actions.prepareTags(listOf(item)))) })
     if (file && isArchive(item.name)) add(RowAction(labels.extract) { withNotifications { actions.extract(item) } })
     add(RowAction(labels.compress) { actions.compress(listOf(item)) })
     if (favorites != null) {
@@ -198,6 +202,11 @@ fun SelectionHeader(count: Int, total: Int, onEnd: () -> Unit, onToggleAll: () -
 fun FileSelectionBar(actions: FileActions, row: FileRowContext, extras: List<SelectionExtra> = emptyList()) {
     val state by actions.state.collectAsStateWithLifecycle()
     val foldersNotShared = stringResource(R.string.selection_share_folders)
+    val tagsLabel = stringResource(R.string.tags_action)
+    // Seulement des MP3 cochés : leurs informations se modifient ensemble.
+    val chosen = actions.selectedItems()
+    val tags = if (chosen.isEmpty() || chosen.any { it.isDirectory || !PendingTags.canEdit(it.name) }) emptyList()
+    else listOf(SelectionExtra(R.drawable.ic_music, tagsLabel) { row.onOpen(Routes.tags(actions.prepareTags(actions.selectedItems()))) })
     SelectionBar(
         enabled = state.selected.isNotEmpty(),
         onCopy = { actions.putSelectionInClipboard(TransferMode.COPY) },
@@ -210,7 +219,7 @@ fun FileSelectionBar(actions: FileActions, row: FileRowContext, extras: List<Sel
             else row.launcher.shareMany(items.map { it.path to it.name })
         },
         onTrash = actions::askSelectionTrash,
-        extras = extras,
+        extras = tags + extras,
     )
 }
 

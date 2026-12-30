@@ -28,7 +28,7 @@ import io.github.thomaszimmer13.xfiles.data.media.Playlists
 import io.github.thomaszimmer13.xfiles.data.prefs.PreferencesRepository
 import io.github.thomaszimmer13.xfiles.data.source.fileItemOf
 import io.github.thomaszimmer13.xfiles.domain.FileSorter
-import io.github.thomaszimmer13.xfiles.domain.SortOptions
+import kotlinx.coroutines.flow.first
 import io.github.thomaszimmer13.xfiles.ui.components.Announcer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -112,7 +112,6 @@ class PlayerHub(
 
     var settings = PreferencesRepository.PlayerSettings()
         private set
-    private var sortOptions = SortOptions()
     private var positions: Map<String, Long> = emptyMap()
 
     private var controller: MediaController? = null
@@ -123,7 +122,6 @@ class PlayerHub(
 
     init {
         scope.launch { preferences.playerSettings.collect { settings = it } }
-        scope.launch { preferences.sortOptions.collect { sortOptions = it } }
         scope.launch { preferences.resumePositions.collect { positions = it } }
     }
 
@@ -164,11 +162,13 @@ class PlayerHub(
         scope.launch {
             val file = File(path)
             val video = MediaKinds.isVideo(file.name)
+            // Même ordre que dans ce dossier, qui peut avoir son propre tri.
+            val sort = preferences.sortFor(file.parent.orEmpty()).first().options
             val siblings = withContext(Dispatchers.IO) {
                 val items = file.parentFile?.listFiles().orEmpty()
                     .filter { it.isFile && (if (video) MediaKinds.isVideo(it.name) else MediaKinds.isAudio(it.name)) }
                     .map { fileItemOf(it) }
-                FileSorter.sort(items, sortOptions.copy(showHidden = true)).map { it.path }
+                FileSorter.sort(items, sort.copy(showHidden = true)).map { it.path }
             }.ifEmpty { listOf(path) }
             val start = siblings.indexOf(path).coerceAtLeast(0)
             play(siblings.map { PlaylistEntry(it) }, start)
@@ -622,6 +622,9 @@ class PlayerHub(
     }
 
     /** Copie de passage dans le cache (coffre ouvert, serveur) : jamais nommée hors de l'app. */
+    /** Vrai si [path] est dans la file de lecture. */
+    fun uses(path: String): Boolean = controller?.let { c -> (0 until c.mediaItemCount).any { c.getMediaItemAt(it).mediaId == path } } == true
+
     private fun isPrivate(location: String): Boolean = !location.contains("://") && Ephemeral.isEphemeral(location, app.cacheDir)
 
     private fun currentTitle(c: Player): String {

@@ -185,6 +185,16 @@ fun SettingsScreen(
                 checked = confirmTrash,
                 onChange = viewModel::setConfirmTrash,
             )
+            var offered by remember { mutableStateOf(io.github.thomaszimmer13.xfiles.OpenFileActivity.isOffered(context)) }
+            SwitchRow(
+                label = stringResource(R.string.settings_open_files),
+                detail = stringResource(R.string.settings_open_files_detail),
+                checked = offered,
+                onChange = {
+                    io.github.thomaszimmer13.xfiles.OpenFileActivity.setOffered(context, it)
+                    offered = it
+                },
+            )
             SwitchRow(
                 label = stringResource(R.string.show_hidden),
                 detail = null,

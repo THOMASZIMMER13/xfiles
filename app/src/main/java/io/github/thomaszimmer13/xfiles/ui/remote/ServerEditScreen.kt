@@ -375,8 +375,10 @@ class ServerEditViewModel(application: Application) : AndroidViewModel(applicati
                     runCatching { container.rclone.call("config/delete", org.json.JSONObject().put("name", server.basePath)) }
                 }
             }
+            container.sync.forgetServer(id)
             container.servers.delete(id)
             container.edited.forgetServer(id)
+            container.preferences.forgetServer(id)
             container.remote.forget(id)
             _state.update { it.copy(saved = true) }
         }

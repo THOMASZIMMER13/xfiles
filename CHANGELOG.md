@@ -2,6 +2,24 @@
 
 Les versions suivent la numérotation `majeure.mineure.correctif`.
 
+## [Non publié]
+
+### Nouveautés
+- **Sauvegarde et synchronisation** (Explorer, Outils) : relier un dossier du téléphone à un dossier d'un serveur ou d'un compte. Trois sens : sauvegarder, récupérer, ou les deux. À la demande, toutes les 6 heures, tous les jours ou toutes les semaines ; en Wi-Fi seulement si l'on veut, ou pendant la charge. Seul ce qui a changé voyage.
+  - Un fichier changé des deux côtés est gardé en deux versions. Les suppressions ne sont reportées que si on le demande ; nombreuses, elles attendent un accord.
+  - Un passage automatique ne dit rien ; une notification prévient seulement en cas de panne ou d'accord à donner.
+- **Gestion des applications** (Explorer, Outils), dans un écran à part : chercher, ouvrir, enregistrer ou partager l'APK, voir les détails, désinstaller. Les fichiers « .apks » s'installent.
+- **Accès depuis un ordinateur** (Explorer, Outils) : une page web accessible, protégée par un code à six chiffres, pour télécharger, envoyer, renommer et mettre à la corbeille depuis le navigateur d'un ordinateur du même réseau.
+- **Ouvrir avec XFiles** : une autre app peut confier un fichier à XFiles (document, archive, son, vidéo, image). Retour ramène à cette app. À désactiver dans Réglages, Comportement.
+- **Serveurs et comptes** : trier, chercher dans les sous-dossiers, mettre un dossier en favori, copier ou déplacer d'un serveur à l'autre.
+- **File d'attente** : une copie demandée pendant une autre attend son tour, au lieu d'être refusée. « Opérations en attente » permet de la voir, de la faire passer en premier ou de la retirer.
+- **Tri par dossier** : « Seulement pour ce dossier » dans le choix du tri.
+- **Recherche avancée** : par type, date et taille, avec les jokers * et ?, et dans le texte des documents, avec un extrait.
+- **Informations des MP3** : titre, artiste, album, piste, année… d'un ou de plusieurs fichiers à la fois, avec numérotation.
+
+### Corrections
+- Une archive ouverte depuis une copie provisoire (serveur, autre app) s'extrait dans Téléchargements, et non dans un dossier caché.
+
 ## [1.2.0]
 
 ### Nouveautés

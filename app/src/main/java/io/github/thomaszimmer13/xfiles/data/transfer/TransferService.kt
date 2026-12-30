@@ -56,7 +56,7 @@ class TransferService : Service() {
 
     /** Android 15 : durée maximale atteinte pour ce type de service. */
     override fun onTimeout(startId: Int, fgsType: Int) {
-        manager.cancel()
+        manager.cancelAll()
     }
 
     private var finished = false
@@ -65,9 +65,9 @@ class TransferService : Service() {
         if (finished) return
         finished = true
         stopForeground(STOP_FOREGROUND_REMOVE)
-        val outcome = manager.lastOutcome
-        if (outcome != null && !(application as XFilesApplication).isInForeground) {
-            notify(DONE_ID, doneNotification(outcome.message))
+        val summary = manager.summary
+        if (!summary.isNullOrEmpty() && !(application as XFilesApplication).isInForeground) {
+            notify(DONE_ID, doneNotification(summary))
         }
         stopSelf()
     }

@@ -24,6 +24,20 @@
     <uses-feature android:name="android.hardware.camera" android:required="false" />
 
     <!-- Shizuku : savoir s'il est installé (dossiers Android/data). Ensuite, mes autres applications (À propos). -->
+    <!-- Accès depuis un ordinateur : le service reste actif pendant que l'ordinateur est connecté, et surveille le réseau. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
+    <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+
+    <!-- Sauvegardes planifiées : elles reprennent après un redémarrage du téléphone. -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+
+    <!-- Gestion des applications : la liste des applications installées. Sert aussi à ne pas se proposer soi-même
+         quand XFiles ouvre un fichier avec une autre app. -->
+    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" tools:ignore="QueryAllPackagesPermission" />
+    <!-- « Désinstaller » : Android demande toujours confirmation. -->
+    <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
+
     <queries>
         <package android:name="moe.shizuku.privileged.api" />
         <package android:name="fr.tzimmer.indexnotes" />
@@ -67,6 +81,51 @@
             </intent-filter>
         </activity>
 
+        <!-- « Ouvrir avec XFiles » depuis une autre app : fenêtre à part, qui rend la main en se fermant.
+             Réglable (Réglages, Comportement). -->
+        <activity
+            android:name=".OpenFileActivity"
+            android:exported="true"
+            android:taskAffinity=""
+            android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation|keyboardHidden"
+            android:supportsPictureInPicture="true"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" />
+                <data android:mimeType="application/zip" />
+                <data android:mimeType="application/x-zip-compressed" />
+                <data android:mimeType="application/x-7z-compressed" />
+                <data android:mimeType="application/vnd.rar" />
+                <data android:mimeType="application/x-rar" />
+                <data android:mimeType="application/x-rar-compressed" />
+                <data android:mimeType="application/x-tar" />
+                <data android:mimeType="application/gzip" />
+                <data android:mimeType="application/x-gzip" />
+                <data android:mimeType="application/x-bzip2" />
+                <data android:mimeType="application/x-xz" />
+                <data android:mimeType="application/x-iso9660-image" />
+                <data android:mimeType="application/pdf" />
+                <data android:mimeType="application/epub+zip" />
+                <data android:mimeType="application/vnd.openxmlformats-officedocument.wordprocessingml.document" />
+                <data android:mimeType="application/vnd.oasis.opendocument.text" />
+                <data android:mimeType="application/json" />
+                <data android:mimeType="application/xml" />
+                <data android:mimeType="application/octet-stream" />
+                <data android:mimeType="text/plain" />
+                <data android:mimeType="text/html" />
+                <data android:mimeType="text/markdown" />
+                <data android:mimeType="text/x-markdown" />
+                <data android:mimeType="text/csv" />
+                <data android:mimeType="text/comma-separated-values" />
+                <data android:mimeType="text/xml" />
+                <data android:mimeType="audio/*" />
+                <data android:mimeType="video/*" />
+                <data android:mimeType="application/ogg" />
+            </intent-filter>
+        </activity>
+
         <!-- Lien « Revenir à XFiles » de la page de fin de connexion d'un compte en ligne. -->
         <activity
             android:name=".ReturnActivity"
@@ -87,6 +146,10 @@
             android:exported="false"
             android:foregroundServiceType="dataSync" />
         <service
+            android:name=".data.sync.SyncJobService"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+        <service
             android:name=".player.PlaybackService"
             android:exported="true"
             tools:ignore="ExportedService"
@@ -97,7 +160,12 @@
         </service>
 
         <!-- Réponse d'Android à une installation demandée depuis « Mes autres applications ». -->
+        <service
+            android:name=".data.web.WebShareService"
+            android:exported="false"
+            android:foregroundServiceType="connectedDevice" />
         <receiver android:name=".data.apps.InstallReceiver" android:exported="false" />
+        <receiver android:name=".data.apps.BundleReceiver" android:exported="false" />
 
         <!-- Donne aux autres apps un accès temporaire au fichier ouvert ou partagé. -->
         <provider
