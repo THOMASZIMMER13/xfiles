@@ -25,7 +25,7 @@ import io.github.thomaszimmer13.xfiles.R
  * [onRefused] : revenu sans avoir donné l'autorisation.
  */
 @Composable
-fun rememberInstallPermission(onRefused: () -> Unit): (() -> Unit) -> Unit {
+fun rememberInstallPermission(onLeaving: () -> Unit = {}, onRefused: () -> Unit): (() -> Unit) -> Unit {
     val context = LocalContext.current
     var waiting by remember { mutableStateOf<(() -> Unit)?>(null) }
     var explain by remember { mutableStateOf(false) }
@@ -42,6 +42,7 @@ fun rememberInstallPermission(onRefused: () -> Unit): (() -> Unit) -> Unit {
             confirmButton = {
                 TextButton(onClick = {
                     explain = false
+                    onLeaving()
                     val intent = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, "package:${context.packageName}".toUri())
                     // Réglage absent sur ce téléphone : l'installeur posera lui-même la question.
                     runCatching { settings.launch(intent) }.onFailure { waiting?.invoke() }

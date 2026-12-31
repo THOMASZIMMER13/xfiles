@@ -119,10 +119,11 @@ Notation : **D** = toucher deux fois, **G/D** = balayer à gauche/à droite,
 
 - [ ] Réglages, À propos : « Rechercher une mise à jour ». Sans version plus récente : « XFiles est à jour. »
 - [ ] Mode avion : « GitHub ne répond pas. Vérifiez la connexion à Internet. »
-- [ ] Version plus récente publiée : les nouveautés se lisent ligne par ligne ; « Télécharger et installer » ; progression lue par dizaines ; « Annuler » arrête tout de suite.
-- [ ] Première fois : « Autoriser l'installation » ouvre le bon réglage ; au retour, l'installeur d'Android s'ouvre.
+- [ ] Version plus récente publiée : les nouveautés se lisent ligne par ligne ; « Mettre à jour » ; progression lue par dizaines ; « Annuler » arrête tout de suite.
+- [ ] Première fois : « Autoriser l'installation » ouvre le bon réglage ; au retour, le téléchargement part, puis l'installeur d'Android s'ouvre.
 - [ ] Après l'installation : nouveau numéro dans À propos, réglages, favoris et serveurs gardés.
-- [ ] « Vérifier automatiquement » activé : une seule annonce par jour, le focus ne bouge pas.
+- [ ] À l'ouverture, version plus récente publiée : le panneau s'ouvre seul, focus sur son titre ; « Plus tard », puis rouvrir XFiles : il ne revient pas avant le lendemain.
+- [ ] Ouvrir XFiles en partageant un fichier depuis une autre app, ou pendant une lecture : pas de panneau.
 
 ## 12. Mes autres applications (1.2.0)
 

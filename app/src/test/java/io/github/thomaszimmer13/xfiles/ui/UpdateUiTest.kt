@@ -20,6 +20,7 @@ import io.github.thomaszimmer13.xfiles.ui.update.UpdateDialogs
 import io.github.thomaszimmer13.xfiles.ui.update.UpdateSettings
 import io.github.thomaszimmer13.xfiles.ui.update.UpdateState
 import io.github.thomaszimmer13.xfiles.ui.update.UpdateViewModel
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -70,6 +71,10 @@ class UpdateUiTest {
             { ApkIdentity("x", 2, setOf("cle")) }, emptyList(), "$base/api", "$base/dl/",
         )
         app.container.updateState.value = UpdateState()
+        // FileProvider retient, d'un test à l'autre, un dossier de cache qui n'existe plus.
+        org.robolectric.util.ReflectionHelpers.getStaticField<HashMap<*, *>>(androidx.core.content.FileProvider::class.java, "sCache").clear()
+        // La recherche automatique ne se mêle que des tests qui la demandent.
+        runBlocking { app.container.preferences.setLastUpdateCheck(System.currentTimeMillis()) }
     }
 
     @After fun stop() {
@@ -85,41 +90,71 @@ class UpdateUiTest {
         return vm
     }
 
+    private fun installer(): Intent? =
+        generateSequence { shadowOf(compose.activity).nextStartedActivity }.firstOrNull { it.action == Intent.ACTION_VIEW }
+
+    private fun check(opened: Intent) {
+        assertEquals(opened.toString(), "application/vnd.android.package-archive", opened.type)
+        assertTrue(opened.toString(), opened.data.toString().endsWith("fileprovider/update/XFiles.apk"))
+        assertEquals(Intent.FLAG_GRANT_READ_URI_PERMISSION, opened.flags and (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION))
+    }
+
+    private fun dialogs() = compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.IsDialog)).fetchSemanticsNodes().size
+    private fun settle() = repeat(40) { compose.mainClock.advanceTimeByFrame(); org.robolectric.shadows.ShadowLooper.idleMainLooper(); Thread.sleep(10) }
+
     @Test fun fromTheButtonToTheInstaller() {
         show()
-        val label = app.getString(R.string.update_check)
-        compose.onNode(hasContentDescription(label)).performClick()
+        shadowOf(app.packageManager).setCanRequestPackageInstalls(false)
+        compose.onNode(hasContentDescription(app.getString(R.string.update_check))).performClick()
         waitFor(app.getString(R.string.update_available_title, "1.1.0"))
         // Une ligne par élément ; les titres des nouveautés se parcourent.
         assertTrue(compose.onAllNodes(hasText("Titre")).fetchSemanticsNodes().single().config.contains(SemanticsProperties.Heading))
         assertEquals(1, compose.onAllNodes(hasText("Une ligne")).fetchSemanticsNodes().size)
-        compose.onNode(hasText(app.getString(R.string.update_download))).performClick()
-        waitFor(app.getString(R.string.update_ready_title, "1.1.0"))
-        assertEquals(1, compose.onAllNodes(hasContentDescription(label + ", " + app.getString(R.string.update_ready_value, "1.1.0"))).fetchSemanticsNodes().size)
 
         // Installation pas encore autorisée : l'explication d'abord, puis le bon réglage d'Android.
-        shadowOf(app.packageManager).setCanRequestPackageInstalls(false)
-        compose.onNode(hasText(app.getString(R.string.update_install))).performClick()
+        compose.onNode(hasText(app.getString(R.string.update_download))).performClick()
         waitFor(app.getString(R.string.update_allow_title))
         compose.onNode(hasText(app.getString(R.string.update_allow_open))).performClick()
-        compose.waitForIdle()
+        settle()
         val activity = shadowOf(compose.activity)
         val settings = activity.nextStartedActivityForResult
         assertEquals(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, settings.intent.action)
+        // Android 11 ferme parfois XFiles à ce moment : le panneau doit revenir dès la prochaine ouverture.
+        runBlocking { assertEquals(0L, app.container.preferences.lastUpdateCheck.first()) }
 
-        // Retour, autorisation donnée : l'installeur s'ouvre sans rien redemander.
+        // Retour, autorisation donnée : téléchargement, puis installeur, sans rien redemander.
         shadowOf(app.packageManager).setCanRequestPackageInstalls(true)
         activity.receiveResult(settings.intent, 0, null)
-        var installer: Intent? = null
-        // La file contient encore l'ouverture du réglage.
-        compose.waitLooping {
-            if (installer == null) installer = generateSequence { activity.nextStartedActivity }.firstOrNull { it.action == Intent.ACTION_VIEW }
-            installer != null
-        }
-        val opened = installer!!
-        assertEquals(opened.toString(), "application/vnd.android.package-archive", opened.type)
-        assertTrue(opened.toString(), opened.data.toString().endsWith("fileprovider/update/XFiles.apk"))
-        assertEquals(Intent.FLAG_GRANT_READ_URI_PERMISSION, opened.flags and (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION))
+        var opened: Intent? = null
+        compose.waitLooping { if (opened == null) opened = installer(); opened != null }
+        check(opened!!)
+        assertEquals("aucune question de plus", 0, dialogs())
+        runBlocking { assertTrue(app.container.preferences.lastUpdateCheck.first() > 0) }
+    }
+
+    /** Une autre opération attend : l'installation, qui ferme XFiles, ne part pas toute seule. */
+    @Test fun anotherOperationIsNotCut() {
+        val vm = show()
+        shadowOf(app.packageManager).setCanRequestPackageInstalls(true)
+        val hold = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val transfers = app.container.transfers
+        transfers.launchRemote("copie", onError = { "" }) { hold.await(); null }
+        vm.check()
+        waitFor(app.getString(R.string.update_available_title, "1.1.0"))
+        compose.onNode(hasText(app.getString(R.string.update_download))).performClick()
+        val second = kotlinx.coroutines.CompletableDeferred<Unit>()
+        transfers.launchRemote("autre copie", onError = { "" }) { second.await(); null }
+        hold.complete(Unit)
+        waitFor(app.getString(R.string.update_ready_title, "1.1.0"))
+        assertEquals(null, installer())
+        // « Installer » attend la fin de la copie en cours.
+        compose.onNode(hasText(app.getString(R.string.update_install))).performClick()
+        settle()
+        assertEquals(null, installer())
+        second.complete(Unit)
+        var opened: Intent? = null
+        compose.waitLooping { if (opened == null) opened = installer(); opened != null }
+        check(opened!!)
     }
 
     @Test fun nothingNewIsSaid() {
@@ -131,27 +166,62 @@ class UpdateUiTest {
         assertEquals("aucune fenêtre", 0, compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.IsDialog)).fetchSemanticsNodes().size)
     }
 
-    /** Vérification automatique : jamais sans l'option, une fois par jour, et sans fenêtre qui prenne le focus. */
-    @Test fun dailyCheckIsQuietAndRare() = runBlocking {
+    /** À l'ouverture, une fois par jour : le panneau s'ouvre tout seul ; « Plus tard » laisse tranquille jusqu'au lendemain. */
+    @Test fun thePanelOpensByItselfOnceADay() = runBlocking {
         val prefs = app.container.preferences
-        val vm = show()
-        fun settle() = repeat(40) { compose.mainClock.advanceTimeByFrame(); org.robolectric.shadows.ShadowLooper.idleMainLooper(); Thread.sleep(10) }
-        settle()
-        assertEquals("option désactivée", 0, questions.get())
-        prefs.setAutoUpdateCheck(true)
+        val title = app.getString(R.string.update_available_title, "1.1.0")
         prefs.setLastUpdateCheck(System.currentTimeMillis() - 3_600_000)
-        vm.checkDaily()
+        val vm = show()
         settle()
         assertEquals("déjà fait aujourd'hui", 0, questions.get())
         prefs.setLastUpdateCheck(System.currentTimeMillis() - 25 * 3_600_000)
         vm.checkDaily()
-        compose.waitLooping { app.container.updateState.value.release != null }
+        waitFor(title)
+        compose.onNode(hasText(app.getString(R.string.edited_later))).performClick()
         settle()
-        assertEquals(1, questions.get())
-        assertEquals("aucune fenêtre", 0, compose.onAllNodes(hasText(app.getString(R.string.update_available_title, "1.1.0"))).fetchSemanticsNodes().size)
         vm.checkDaily()
         settle()
         assertEquals(1, questions.get())
+        assertEquals(0, dialogs())
+        // Le lendemain, app restée en mémoire : le panneau revient.
+        prefs.setLastUpdateCheck(System.currentTimeMillis() - 25 * 3_600_000)
+        vm.checkDaily()
+        waitFor(title)
+        assertEquals(2, questions.get())
+    }
+
+    /** Jamais au milieu d'autre chose, ni au retour d'un partage, ni si l'on a coupé l'option. */
+    @Test fun thePanelDoesNotDisturb() = runBlocking {
+        val prefs = app.container.preferences
+        prefs.setLastUpdateCheck(System.currentTimeMillis())
+        val vm = show()
+        settle()
+        prefs.setLastUpdateCheck(0)
+        val hold = kotlinx.coroutines.CompletableDeferred<Unit>()
+        app.container.transfers.launchRemote("copie", onError = { "" }) { hold.await(); null }
+        vm.checkDaily()
+        settle()
+        assertEquals("copie en cours", 0, questions.get())
+        hold.complete(Unit)
+        compose.waitLooping { !app.container.transfers.isBusy }
+
+        app.container.incoming.set(io.github.thomaszimmer13.xfiles.data.incoming.IncomingRequest.Pick(listOf("*/*")))
+        vm.checkDaily()
+        settle()
+        assertEquals("ouvert par une autre app", 0, questions.get())
+        app.container.incoming.clear()
+
+        vm.left()
+        vm.checkDaily()
+        settle()
+        assertEquals("retour d'un partage", 0, questions.get())
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofMinutes(6))
         prefs.setAutoUpdateCheck(false)
+        vm.checkDaily()
+        settle()
+        assertEquals("option coupée", 0, questions.get())
+        prefs.setAutoUpdateCheck(true)
+        vm.checkDaily()
+        waitFor(app.getString(R.string.update_available_title, "1.1.0"))
     }
 }

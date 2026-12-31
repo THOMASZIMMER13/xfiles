@@ -2,6 +2,18 @@
 
 Les versions suivent la numérotation `majeure.mineure.correctif`.
 
+## [Non publié]
+
+### Nouveautés
+- Mises à jour plus simples : à l'ouverture, une fois par jour au plus, un panneau présente la nouvelle version et ce qui change. « Mettre à jour » télécharge, puis ouvre l'installeur d'Android.
+- « Plus tard » laisse tranquille jusqu'au lendemain. Le panneau ne s'ouvre jamais pendant une copie, une lecture ou un coffre ouvert.
+- Hors Wi-Fi, le panneau prévient que le téléchargement compte dans le forfait.
+- La vérification est activée au départ. Elle se coupe dans Réglages, À propos.
+
+### Corrections
+- « Installer » attend la fin d'une copie en cours, au lieu de la couper en fermant XFiles.
+- XFiles resté longtemps en mémoire recherche de nouveau les mises à jour.
+
 ## [1.3.0]
 
 ### Nouveautés

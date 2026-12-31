@@ -143,7 +143,7 @@ fun OtherAppsSection(viewModel: OtherAppsViewModel) {
 @Composable
 private fun OtherAppRow(app: OtherApp, state: OtherAppState, busy: Boolean, viewModel: OtherAppsViewModel) {
     val context = LocalContext.current
-    val whenAllowed = rememberInstallPermission(viewModel::refused)
+    val whenAllowed = rememberInstallPermission(onRefused = viewModel::refused)
 
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
         Column(Modifier.fillMaxWidth().semantics(mergeDescendants = true) { }) {

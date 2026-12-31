@@ -93,8 +93,8 @@ class PreferencesRepository(private val context: Context) {
     }
 
     /** Ouvrir les documents (txt, PDF, Word…) dans le lecteur intégré (activé par défaut). */
-    /** Chercher une mise à jour d'XFiles une fois par jour, à l'ouverture (désactivé au départ). */
-    val autoUpdateCheck: Flow<Boolean> = context.dataStore.data.map { it[Keys.AUTO_UPDATE_CHECK] ?: false }.distinctUntilChanged()
+    /** Chercher une mise à jour d'XFiles une fois par jour, à l'ouverture (activé au départ). */
+    val autoUpdateCheck: Flow<Boolean> = context.dataStore.data.map { it[Keys.AUTO_UPDATE_CHECK] ?: true }.distinctUntilChanged()
 
     suspend fun setAutoUpdateCheck(value: Boolean) = context.dataStore.edit { it[Keys.AUTO_UPDATE_CHECK] = value }.let { }
 

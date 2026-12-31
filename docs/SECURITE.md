@@ -29,8 +29,8 @@ Le résumé est dans le [README](../README.md).
 - **Applications récentes** : aperçu masqué quand l'app est verrouillée ou qu'un coffre est ouvert.
 - **Mes autres applications** (Réglages, À propos) : IndexNotes, Lisio et JellyAccess ; taille, paquet et signature
   vérifiés avant l'installeur d'Android ; aucune demande au réseau avant « Installer ».
-- **Mises à jour** : recherche sur les versions publiées de ce dépôt, à la demande ou une fois par jour au plus (option
-  désactivée au départ) ; empreinte, signature et numéro vérifiés avant l'installeur d'Android.
+- **Mises à jour** : recherche sur les versions publiées de ce dépôt, à la demande, et une fois par jour au plus à
+  l'ouverture (option activée au départ) ; rien n'est téléchargé sans l'accord de l'utilisateur ; empreinte, signature et numéro vérifiés avant l'installeur d'Android.
 - **Accès depuis un ordinateur** : fermé au départ ; seulement sur l'adresse du réseau local, avec un code neuf à chaque
   démarrage (cinq erreurs bloquent une minute) ; s'arrête après 30 minutes sans visite ou si le réseau change ; un fichier
   n'est jamais remplacé, et une suppression va dans la corbeille. La liaison **n'est pas chiffrée** : à n'utiliser que
