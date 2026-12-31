@@ -1,7 +1,7 @@
-# Recette rapide avant la 1.0.0 (15 minutes)
+# Recette rapide avant une version (15 minutes)
 
-Elle vérifie sur un vrai téléphone, avec TalkBack, les points que les audits ont laissés
-« à confirmer » ou « plausibles ». Le protocole complet reste [RECETTE.md](RECETTE.md).
+À faire sur un vrai téléphone, avec TalkBack : ce que les essais automatiques ne peuvent pas juger, et ce qui ferait
+le plus de dégâts en cas de panne. Mise à jour pour la 1.3.0. Le protocole complet reste [RECETTE.md](RECETTE.md).
 Si un test échoue, ne pas publier : noter le numéro du test et ce que TalkBack a dit.
 
 Notation :
@@ -11,121 +11,89 @@ Notation :
 
 ## 0. Préparation (2 min)
 
-- Installer l'APK release signé de la CI, puis activer TalkBack.
+- Installer l'APK release signé de la CI par-dessus la version précédente, puis activer TalkBack. Les réglages, les favoris et les serveurs sont toujours là.
 - Dans Téléchargements, avoir un fichier d'au moins 1 Go (une vidéo, par exemple) et une photo.
+- Dans Documents, créer un dossier `Essai` avec trois petits fichiers sans importance, dont un texte.
+- Avoir un serveur ou un compte déjà ajouté dans XFiles, et un ordinateur sur le même Wi-Fi.
 - Créer un coffre qui contient un fichier audio (mp3), puis le fermer.
-- Démarrer Shizuku et autoriser XFiles.
-- Préparer une clé USB formatée en FAT32 et son adaptateur OTG.
-- Dans Réglages, section Explorer, activer « Double panneau ».
 
-## 1. Progression d'une copie (3 min)
+## 1. Copie et file d'attente (3 min)
 
 **1.1 Copie longue**
 - Action : sur le fichier de 1 Go, Actions, puis Copier. Ouvrir Documents, puis D sur « Coller ici ».
-- TalkBack dit : « Copie de … vers Documents ». Ensuite, il se tait jusqu'à la fin.
-- Placer le focus sur le bandeau du bas : « Copie de … vers Documents, 30 %, … ». Balayer pour sortir du bandeau, puis y revenir.
-- À la fin : « … copié dans Documents. »
-- Réussi si :
-  - aucune annonce spontanée pendant la copie ;
-  - le pourcentage lu est toujours un multiple de 10 ;
-  - le bilan est lu une seule fois.
+- TalkBack dit : « Copie de … vers Documents ». Ensuite, il se tait.
+- Placer le focus sur le bandeau du bas, en sortir, puis y revenir.
+- Réussi si aucune annonce ne vient seule pendant la copie, et si le pourcentage lu est toujours un multiple de 10.
 
-**1.2 Annulation**
-- Action : relancer la même copie, choisir « Garder les deux », puis D sur « Annuler » dans le bandeau.
+**1.2 Deuxième opération**
+- Action : pendant cette copie, copier la photo dans un autre dossier.
+- TalkBack dit : « En attente : … Elle commencera après l'opération en cours. »
+- Réussi si la photo est copiée ensuite, et si chaque bilan est lu une seule fois.
+
+**1.3 Annulation**
+- Action : relancer la copie de 1 Go, choisir « Garder les deux », puis D sur « Annuler » dans le bandeau.
 - TalkBack dit : « Opération annulée. »
-- Réussi si Documents ne contient ni copie partielle ni fichier `.xfiles-remplace-…`.
+- Réussi si Documents ne contient pas de copie partielle.
 
-## 2. Double panneau (2 min)
+## 2. Sauvegarde et synchronisation (4 min)
 
-**2.1 Focus à l'ouverture**
-- Action : ouvrir l'onglet Explorer.
-- TalkBack dit : « Panneau 1 : … », annoncé comme titre.
-- Réussi si un seul élément reçoit le focus, sans double annonce et sans que le focus saute dans le panneau 2.
+**2.1 Créer la tâche**
+- Action : Explorer, Outils, « Sauvegarde et synchronisation », puis « Nouvelle tâche ». Choisir le dossier `Essai` du téléphone, un dossier vide du serveur, « Synchroniser dans les deux sens », puis Enregistrer. Laisser « Reporter aussi les suppressions » décochée.
+- TalkBack dit : « Tâche Essai enregistrée. »
+- Réussi si, après chaque choix de dossier, le focus revient sur la ligne du dossier choisi et, à la fin, sur la nouvelle tâche.
 
-**2.2 Copier vers l'autre panneau**
-- Action :
-  1. Dans le panneau 2, ouvrir Musique.
-  2. Revenir au panneau 1, sur la photo.
-  3. Actions, puis « Copier vers Musique ».
-- TalkBack dit : « … copié dans Musique. »
-- Réussi si le focus reste sur la photo dans le panneau 1 et que la photo apparaît dans le panneau 2.
+**2.2 Lancer deux fois**
+- Action : sur la tâche, Actions, puis « Lancer maintenant ». Recommencer une fois le bilan lu.
+- TalkBack dit : « Essai : 3 fichiers envoyés. », puis « Essai : déjà à jour. »
 
-**2.3 Retour arrière**
-- Action : dans le panneau 2, entrer dans un sous-dossier, puis faire le geste Retour.
-- Réussi si seul le panneau 2 remonte et que le focus revient sur ce sous-dossier.
+**2.3 Changement des deux côtés**
+- Action : modifier le fichier texte sur le téléphone, et le même fichier, autrement, sur le serveur. Relancer.
+- TalkBack dit : « … 1 fichier changé des deux côtés : les deux versions sont gardées. »
+- Réussi si les deux textes existent, l'un sous le nom « … (autre version du …) ».
 
-## 3. Coffre : écran verrouillé et confidentialité (3 min)
+## 3. Accès depuis un ordinateur (2 min)
 
-**3.1 Notification et écran verrouillé**
+- Action : Outils, « Accès depuis un ordinateur », puis Démarrer. Ouvrir l'adresse dans le navigateur de l'ordinateur et taper le code.
+- TalkBack dit : « Accès ouvert. Adresse : … Code : … », le code chiffre par chiffre.
+- Réussi si :
+  - l'adresse et le code se relisent, chacun en un seul arrêt ;
+  - un fichier envoyé depuis l'ordinateur arrive sur le téléphone ;
+  - après « Arrêter l'accès », la page ne répond plus.
+
+## 4. Coffre (2 min)
+
+**4.1 Écran verrouillé**
 - Action : ouvrir le coffre, puis D sur le mp3. Verrouiller le téléphone, puis le réveiller sans le déverrouiller.
 - TalkBack dit, sur l'écran verrouillé et dans la notification : « Fichier du coffre ».
-- Réussi si :
-  - le vrai nom du fichier n'est lu nulle part hors d'XFiles (notification, écran verrouillé, montre ou voiture si l'une d'elles est connectée) ;
-  - une fois revenu dans XFiles, le mini-lecteur annonce le vrai nom.
+- Réussi si le vrai nom n'est lu nulle part hors d'XFiles.
 
-**3.2 Applications récentes**
-- Action : coffre toujours ouvert, ouvrir l'écran des applications récentes.
-- Réussi si l'aperçu d'XFiles est vide ou noir. Ce test compte aussi sous Android 11 et 12.
+**4.2 Applications récentes et fermeture**
+- Action : ouvrir l'écran des applications récentes. Revenir, puis, sur la ligne du coffre, Actions, « Verrouiller le coffre ».
+- Réussi si l'aperçu d'XFiles est vide ou noir, et si le mp3 n'apparaît pas dans Récents.
 
-**3.3 Fermeture du coffre**
-- Action : sur la ligne du coffre, Actions, puis « Verrouiller le coffre ». Ouvrir ensuite l'onglet Récents.
-- TalkBack : la ligne du coffre indique qu'il est verrouillé.
-- Réussi si le mp3 du coffre n'apparaît pas dans Récents.
+## 5. Échanges avec les autres applications (2 min)
 
-## 4. Shizuku et Android/data (2 min)
+**5.1 Ouvrir avec XFiles**
+- Action : depuis Messages ou Gmail, ouvrir un PDF et choisir XFiles.
+- Réussi si le document se lit et si Retour ramène à l'application de départ.
 
-**4.1 État**
-- Action : Réglages, Sécurité, puis « Données des applications ».
-- TalkBack dit : « Shizuku est actif : les données des applications sont accessibles. »
+**5.2 Partager**
+- Action : dans XFiles, partager la photo par Messages, l'envoyer, puis faire le geste Retour jusqu'à XFiles.
+- Réussi si l'on revient dans le même dossier, sur la photo.
 
-**4.2 Écriture puis suppression**
-- Action :
-  1. D sur « Ouvrir les données des applications ».
-  2. Ouvrir Android/media, puis le dossier d'une application de messagerie.
-  3. Créer le dossier `xfiles-test`, l'ouvrir, puis « Envoyer ici » la photo copiée au préalable.
-  4. Revenir en arrière et supprimer `xfiles-test`.
-- TalkBack dit :
-  - « Dossier xfiles-test créé. » ;
-  - un bilan d'envoi ;
-  - après la suppression, le focus va au voisin.
-- Réussi si `xfiles-test` a disparu et que le reste du dossier de l'application est intact (rouvrir l'application pour vérifier).
-
-## 5. Clé USB OTG (2 min)
-
-**5.1 Branchement**
-- Action : brancher la clé, l'Explorer étant ouvert.
-- TalkBack dit : « Nouvel emplacement : … ». L'annonce vient seule, sans rien toucher.
-
-**5.2 Limite FAT32** (seulement si un fichier de plus de 4 Go est disponible)
-- Action : Copier ce fichier, ouvrir la clé, puis « Coller ici ».
-- TalkBack dit : « Impossible de copier … : un fichier dépasse 4 Go, la limite d'une carte ou d'une clé formatée en FAT32. »
-- Réussi si le refus arrive avant tout transfert et que rien n'est créé sur la clé.
-
-**5.3 Copie et retrait**
-- Action : copier la photo sur la clé, puis débrancher la clé.
-- TalkBack dit :
-  - « … copié dans … » ;
-  - au retrait : « Emplacement retiré : … ».
-- Réussi si, en rebranchant la clé sur un ordinateur, la photo est lisible.
-
-## 6. Mise à jour de la Galerie (1 min)
-
-**6.1 Ajout**
-- Action : copier la photo dans Images (DCIM ou Pictures), puis ouvrir l'application Galerie ou Google Photos.
-- Réussi si la photo apparaît en moins de 10 secondes, sans redémarrer le téléphone.
-
-**6.2 Corbeille**
-- Action : dans XFiles, mettre cette copie à la corbeille, puis revenir dans la Galerie.
-- TalkBack dit, dans XFiles : « … mis à la corbeille. »
-- Réussi si la photo a disparu de la Galerie et qu'aucune vignette vide ne reste.
+**5.3 Gestion des applications**
+- Action : Outils, « Gestion des applications ». Balayer sur trois applications.
+- Réussi si chaque application est un seul arrêt.
 
 ## Bilan
 
 | Test | Résultat | Remarque |
 |------|----------|----------|
-| 1.1 à 1.2 | | |
+| 1.1 à 1.3 | | |
 | 2.1 à 2.3 | | |
-| 3.1 à 3.3 | | |
+| 3 | | |
 | 4.1 à 4.2 | | |
 | 5.1 à 5.3 | | |
-| 6.1 à 6.2 | | |
+
+Quand la version touche au double panneau, à Android/data, aux clés USB ou à la Galerie, ajouter les parties 6 et 14 de
+[RECETTE.md](RECETTE.md).

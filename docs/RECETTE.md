@@ -169,7 +169,14 @@ Sauvegarde et synchronisation
 - [ ] Tâche planifiée toutes les 6 heures : le lendemain, « dernier passage » a une heure récente, sans aucune annonce entre-temps.
 - [ ] Mot de passe du serveur faux : une seule notification.
 
-## 14. Bilan
+## 14. Android/data, clé USB et Galerie
+
+- [ ] Shizuku actif : dans Android/media, dossier d'une messagerie, créer `xfiles-test`, y envoyer une photo, puis le supprimer. Le focus va au voisin, le reste du dossier est intact.
+- [ ] Brancher une clé USB, l'Explorer étant ouvert : « Nouvel emplacement : … », sans rien toucher. La débrancher : « Emplacement retiré : … ».
+- [ ] Photo copiée sur la clé : lisible ensuite sur un ordinateur.
+- [ ] Photo copiée dans DCIM ou Pictures : visible dans la Galerie en moins de 10 secondes ; mise à la corbeille dans XFiles, elle en disparaît, sans vignette vide.
+
+## 15. Bilan
 
 | Appareil | Android | APK | Date | Résultat | Remarques |
 |----------|---------|-----|------|----------|-----------|

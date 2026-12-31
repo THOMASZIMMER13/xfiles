@@ -25,9 +25,9 @@ Logiciel libre (GPL-3.0), sans publicité ni pistage.
   Création en zip (AES-256 facultatif), 7z ou tar.gz. Garde-fou contre les archives piégées : ratio, taille et chemins hors du dossier refusés.
 - Opérations longues en **arrière-plan** avec notification et annulation. L'avancement est lu par paliers de 10 %. L'espace libre et la limite de 4 Go du FAT32 sont vérifiés avant de commencer.
   Une opération demandée pendant une autre attend son tour dans une **file**.
-- **Sauvegarde et synchronisation** d'un dossier avec un serveur ou un compte, à la demande ou planifiées ; aucune version n'est écrasée sans qu'on l'ait remplacée soi-même.
+- **Sauvegarde et synchronisation** d'un dossier avec un serveur ou un compte, à la demande ou planifiées. Si un fichier a changé des deux côtés, les deux versions sont gardées.
 - **Accès depuis un ordinateur** du même réseau, par une page web accessible protégée par un code.
-- **Gestion des applications** : ouvrir, enregistrer ou partager l'APK, désinstaller.
+- **Gestion des applications** : ouvrir, enregistrer ou partager l'APK, désinstaller ; installation des APK et des « .apks ».
 - **Ouvrir avec XFiles** depuis une autre app ; **informations des MP3** ; tri propre à un dossier.
 - **Onglets** et **double panneau** (facultatifs), copie directe d'un panneau à l'autre.
 - **Lecteur audio et vidéo** (FFmpeg, sous-titres, audiodescription) et **lecteur de documents** (txt, PDF, docx, odt, epub), un paragraphe par arrêt TalkBack ; éditeur de texte.
@@ -40,6 +40,7 @@ Logiciel libre (GPL-3.0), sans publicité ni pistage.
   - tri, recherche, favoris, copie d'un serveur à l'autre.
 - **Comptes en ligne** : Drive, OneDrive, Dropbox, Box, pCloud, Yandex, par rclone (connexion dans le navigateur).
 - **Coffres chiffrés**, compatibles avec rclone crypt.
+- **Mises à jour** depuis l'app, et installation de mes autres applications accessibles : IndexNotes, Lisio et JellyAccess (Réglages, À propos).
 - **Verrouillage** par empreinte ou code ; dossiers **Android/data**, obb et media avec Shizuku (facultatif).
 
 Détail par version : [CHANGELOG.md](CHANGELOG.md).
@@ -47,11 +48,28 @@ Détail par version : [CHANGELOG.md](CHANGELOG.md).
 ## Installer
 
 - **Obtainium** : ajouter l'adresse du dépôt GitHub ; les mises à jour arrivent avec chaque release.
-- **GitHub** : télécharger `xfiles-x.y.z.apk` dans la page *Releases* et l'installer.
+- **GitHub** : télécharger l'APK dans la page *Releases* et l'installer.
+  - Téléphone récent : `xfiles-x.y.z-arm64.apk`, le plus léger qui convienne.
+  - Téléphone ancien, en 32 bits : `xfiles-x.y.z-armv7.apk`.
+  - En cas de doute : `xfiles-x.y.z.apk`, qui convient à tous mais pèse plus du double.
 
-Android 11 minimum. Au premier lancement, XFiles demande l'autorisation « Accès à tous les fichiers »,
-indispensable à un gestionnaire de fichiers, puis, lors de la première copie longue, l'autorisation des notifications
-(facultative, pour voir la progression).
+Ensuite, XFiles se met à jour lui-même : Réglages, À propos, « Rechercher une mise à jour ». La vérification automatique,
+une fois par jour au plus, s'active au même endroit.
+
+Android 11 minimum.
+
+### Autorisations
+
+| Autorisation | À quoi elle sert | Quand |
+|---|---|---|
+| Accès à tous les fichiers | Indispensable à un gestionnaire de fichiers | Demandée au premier lancement |
+| Notifications | Progression des opérations longues, panne d'une sauvegarde planifiée | Demandée au premier besoin, facultative |
+| Appareil photo | Scanner de documents | Demandée à l'ouverture du scanner, facultative |
+| Installer des applications | APK, mises à jour | Android demande l'accord |
+| Désinstaller des applications | Gestion des applications | Android demande confirmation à chaque fois |
+| Liste des applications installées | Gestion des applications | Accordée à l'installation ; la liste ne quitte pas le téléphone |
+| Internet et état du réseau | Serveurs, comptes, accès depuis un ordinateur, mises à jour | Accordée à l'installation |
+| Démarrage avec le téléphone | Garder l'horaire des sauvegardes planifiées | Accordée à l'installation |
 
 ## Feuille de route
 
@@ -92,6 +110,11 @@ sont dans [CLAUDE.md](CLAUDE.md).
 Le workflow `.github/workflows/build.yml` produit à chaque push un APK debug, et un APK release signé si les secrets
 de signature sont présents. Pousser un tag `vX.Y.Z` publie une **GitHub Release** avec l'APK signé ; ses notes sont
 reprises de la section `## [X.Y.Z]` du CHANGELOG.
+
+Après chaque construction réussie de `main`, `.github/workflows/apps.yml` installe l'APK release sur un émulateur Android
+et y essaie, avec les scripts de `tools/ci/` : l'installation des autres applications, un fichier ouvert depuis une autre
+app, la gestion des applications, l'accès depuis un ordinateur et une synchronisation planifiée. Ces essais ne remplacent
+pas la recette avec TalkBack.
 
 | Secret | Contenu |
 |---|---|
@@ -152,7 +175,9 @@ elle est limitée à 100 comptes et affiche un avertissement à la connexion.
   n'est jamais remplacé, et une suppression va dans la corbeille. La liaison **n'est pas chiffrée** : à n'utiliser que
   sur un réseau de confiance.
 - **Synchronisation** : un envoi n'apparaît sous son nom qu'une fois complet ; un dossier illisible ou absent n'est jamais pris
-  pour un dossier vide ; ni les coffres, ni les fichiers cachés, ni les liens symboliques n'en font partie.
+  pour un dossier vide ; ni les coffres, ni les fichiers cachés, ni les liens symboliques n'en font partie. Limite : un
+  fichier de plus de 50 Mo déjà présent des deux côtés, ou changé des deux côtés, avec la même taille mais des dates
+  différentes, est tenu pour identique sans que son contenu soit comparé.
 - **Fichiers confiés par une autre app** : ouverts sur place s'ils sont dans le stockage partagé, sinon dans une copie privée effacée ensuite.
 - **Réseau** : HTTP en clair seulement vers le réseau local ; analyse WebDAV protégée contre XXE.
 
