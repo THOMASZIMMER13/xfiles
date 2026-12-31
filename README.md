@@ -5,15 +5,15 @@ Logiciel libre, sans publicité ni pistage.
 
 ## Installer
 
-Android 11 minimum. Télécharger la version 1.3.0 :
+Android 11 minimum. Télécharger la version 1.4.0 :
 
-- [APK pour téléphone récent](https://github.com/THOMASZIMMER13/xfiles/releases/download/v1.3.0/xfiles-1.3.0-arm64.apk) (arm64, 37 Mo) ;
-- [APK pour téléphone ancien, en 32 bits](https://github.com/THOMASZIMMER13/xfiles/releases/download/v1.3.0/xfiles-1.3.0-armv7.apk) (armv7, 37 Mo) ;
-- [APK pour tous les téléphones](https://github.com/THOMASZIMMER13/xfiles/releases/download/v1.3.0/xfiles-1.3.0.apk), en cas de doute (85 Mo).
+- [APK pour téléphone récent](https://github.com/THOMASZIMMER13/xfiles/releases/download/v1.4.0/xfiles-1.4.0-arm64.apk) (arm64, 37 Mo) ;
+- [APK pour téléphone ancien, en 32 bits](https://github.com/THOMASZIMMER13/xfiles/releases/download/v1.4.0/xfiles-1.4.0-armv7.apk) (armv7, 37 Mo) ;
+- [APK pour tous les téléphones](https://github.com/THOMASZIMMER13/xfiles/releases/download/v1.4.0/xfiles-1.4.0.apk), en cas de doute (85 Mo).
 
 Toutes les versions sont dans la [page des versions](https://github.com/THOMASZIMMER13/xfiles/releases).
 
-Les mises à jour se font ensuite dans l'app (Réglages, À propos, « Rechercher une mise à jour »), ou avec
+Ensuite, XFiles propose lui-même les nouvelles versions à l'ouverture. On peut aussi les suivre avec
 [Obtainium](https://github.com/ImranR98/Obtainium) en y ajoutant l'adresse de ce dépôt.
 
 Au premier lancement, XFiles demande l'accès à tous les fichiers, indispensable à un gestionnaire de fichiers. Les autres
@@ -44,6 +44,7 @@ Pour aller plus loin : [fonctions en détail](docs/FONCTIONS.md) et [journal des
 ## Sécurité et vie privée
 
 - Aucun compte à créer, aucune donnée envoyée à l'auteur.
+- Une fois par jour au plus, XFiles demande à GitHub s'il existe une nouvelle version. Cela se coupe dans Réglages, À propos.
 - Les mots de passe des serveurs sont chiffrés et ne quittent pas le téléphone, sauf pour se connecter au serveur.
 - Si un fichier synchronisé a changé des deux côtés, les deux versions sont gardées.
 - **Limite** : à la synchronisation, deux fichiers de plus de 50 Mo de même nom et de même taille sont tenus pour identiques.
