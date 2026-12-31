@@ -2,7 +2,7 @@
 
 Les versions suivent la numérotation `majeure.mineure.correctif`.
 
-## [Non publié]
+## [1.4.0]
 
 ### Nouveautés
 - Mises à jour plus simples : à l'ouverture, une fois par jour au plus, un panneau présente la nouvelle version et ce qui change. « Mettre à jour » télécharge, puis ouvre l'installeur d'Android.
