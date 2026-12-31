@@ -5,14 +5,16 @@ Logiciel libre, sans publicité ni pistage.
 
 ## Installer
 
-Android 11 minimum. L'APK est dans la page [Releases](https://github.com/THOMASZIMMER13/xfiles/releases/latest) :
+Android 11 minimum. Télécharger la version 1.3.0 :
 
-- téléphone récent : `xfiles-x.y.z-arm64.apk` ;
-- téléphone ancien, en 32 bits : `xfiles-x.y.z-armv7.apk` ;
-- en cas de doute : `xfiles-x.y.z.apk`, qui convient à tous mais pèse plus du double.
+- [APK pour téléphone récent](https://github.com/THOMASZIMMER13/xfiles/releases/download/v1.3.0/xfiles-1.3.0-arm64.apk) (arm64, 37 Mo) ;
+- [APK pour téléphone ancien, en 32 bits](https://github.com/THOMASZIMMER13/xfiles/releases/download/v1.3.0/xfiles-1.3.0-armv7.apk) (armv7, 37 Mo) ;
+- [APK pour tous les téléphones](https://github.com/THOMASZIMMER13/xfiles/releases/download/v1.3.0/xfiles-1.3.0.apk), en cas de doute (85 Mo).
 
-Les mises à jour se font ensuite dans l'app (Réglages, À propos, « Rechercher une mise à jour »), ou avec Obtainium en y
-ajoutant l'adresse de ce dépôt.
+Toutes les versions sont dans la [page des versions](https://github.com/THOMASZIMMER13/xfiles/releases).
+
+Les mises à jour se font ensuite dans l'app (Réglages, À propos, « Rechercher une mise à jour »), ou avec
+[Obtainium](https://github.com/ImranR98/Obtainium) en y ajoutant l'adresse de ce dépôt.
 
 Au premier lancement, XFiles demande l'accès à tous les fichiers, indispensable à un gestionnaire de fichiers. Les autres
 autorisations sont [expliquées ici](docs/SECURITE.md#autorisations-demandées).

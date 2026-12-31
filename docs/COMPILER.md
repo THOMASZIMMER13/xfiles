@@ -57,6 +57,8 @@ comme la licence UnRAR, fait échouer la construction.
 
 Avant chaque version : [protocole de recette sur téléphone](RECETTE.md), avec TalkBack, et sa [version rapide](RECETTE-RAPIDE.md) (15 minutes).
 
+Après chaque version : mettre à jour le numéro, les liens et les tailles des APK dans la partie « Installer » du README.
+
 **Sauvegardez la clé** : sans elle, les mises à jour ne s'installeront plus par-dessus l'app existante.
 
 ## Comptes en ligne (rclone)
